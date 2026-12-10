@@ -7,6 +7,8 @@ AGENTS.md
 CLAUDE.md
 docs/
 tests/
+# passphrase-encrypted age identity; run_before_00-age-identity reads it from the source
+key.txt.age
 
 {{ if $p.isWindows }}
 # zsh 那一套在 Windows 上沒有對應物。Windows 讀的是 AppData\ 底下的 nvim/uv 路徑，

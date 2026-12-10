@@ -1,0 +1,58 @@
+{{- $p := includeTemplate "platform.toml" . | fromToml -}}
+{{ if $p.isPosix -}}
+#!/bin/sh
+# Restore the age identity that decrypts this repo's encrypted_ files.
+# The repo holds it only as key.txt.age, encrypted with a passphrase (scrypt);
+# the passphrase lives in Vaultwarden. Windows counterpart: 00-age-identity.ps1.tmpl.
+# `run_before_` so a run skipped for lack of a terminal is retried on the next
+# apply; it also precedes 10-install-packages, so it uses only chezmoi's own
+# `age decrypt` and plain sh.
+set -eu
+
+src="$CHEZMOI_SOURCE_DIR/key.txt.age"
+# Same home chezmoi uses to expand the `~` of [age] identity.
+id="$CHEZMOI_HOME_DIR/.config/chezmoi/key.txt"
+
+[ -f "$src" ] || exit 0
+[ -s "$id" ] && exit 0
+
+# The passphrase prompt needs a terminal; `apply --no-tty` and agents have none.
+# Skipping (exit 0) keeps the rest of apply going; encrypted files then fail
+# with age's own "no identity" error, which names the problem.
+if ! { : </dev/tty; } 2>/dev/null; then
+    echo "chezmoi: age identity missing; run 'chezmoi apply' in a terminal to restore it" >&2
+    exit 0
+fi
+
+mkdir -p "$(dirname "$id")"
+tmp="$id.tmp.$$"
+trap 'stty echo </dev/tty 2>/dev/null; rm -f "$tmp"' EXIT
+trap 'exit 130' INT TERM
+echo "chezmoi: restoring the age identity from key.txt.age" >&2
+# Our own labelled prompt: chezmoi's full-screen passphrase prompt does not
+# render inside a script on Windows, so both platforms ask here and pass the
+# line to `--no-tty`, which reads it from stdin (a pipe, never argv).
+n=0
+while :; do
+    n=$((n + 1))
+    # Echo goes off before the label appears, so nothing typed after it can echo.
+    stty -echo </dev/tty
+    printf 'age passphrase (Vaultwarden: dotfiles age identity, input hidden): ' >/dev/tty
+    IFS= read -r pw </dev/tty || pw=
+    stty echo </dev/tty
+    printf '\n' >/dev/tty
+    if (umask 077 && printf '%s\n' "$pw" |
+        "$CHEZMOI_EXECUTABLE" --no-tty age decrypt --passphrase --output "$tmp" "$src" >/dev/null); then
+        break
+    fi
+    if [ "$n" -ge 3 ]; then
+        pw=
+        echo "chezmoi: age identity not restored after 3 attempts" >&2
+        exit 1
+    fi
+done
+pw=
+chmod 600 "$tmp"
+mv "$tmp" "$id"
+echo "chezmoi: age identity restored to $id" >&2
+{{ end -}}

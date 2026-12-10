@@ -316,6 +316,7 @@ $wingetPackages = @(
     'sharkdp.fd'
     'JesseDuffield.lazygit'
     'tree-sitter.tree-sitter-cli'
+    'FiloSottile.age'
     'JanDeDobbeleer.OhMyPosh'
     'BrechtSanders.WinLibs.POSIX.UCRT'
 )

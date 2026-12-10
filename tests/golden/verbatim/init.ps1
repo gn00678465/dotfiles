@@ -47,6 +47,9 @@ $ErrorActionPreference = 'Stop'
 # PATH is a snapshot taken when the process started -- so refresh after each one.
 function Update-BootstrapPath {
     $dirs = @(
+        # Machine-scope Links before user-scope: each dir is prepended, so the
+        # user-scope copy wins when both exist.
+        (Join-Path $env:ProgramFiles 'WinGet\Links'),
         (Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links'),
         (Join-Path $env:ProgramFiles 'PowerShell\7'),
         (Join-Path $env:ProgramFiles 'Git\cmd')
@@ -70,8 +73,16 @@ function Install-IfMissing {
     Write-Host "init: winget install $Id"
     # --source winget pins the source to the community repo, so a package that
     # also exists in msstore does not stop on a "which source?" prompt.
-    winget install --exact --id $Id --source winget --silent `
-        --accept-package-agreements --accept-source-agreements --disable-interactivity
+    $installArgs = @('--exact', '--id', $Id, '--source', 'winget', '--silent',
+        '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity')
+    winget install @installArgs
+    # Since winget 1.30.320 a UAC-elevated process may not install a user-scope
+    # portable package (0x8A15007D ADMIN_CONTEXT_ACTION_PROHIBITED, winget-cli
+    # PR #6634); machine scope is admin-only writable and allowed.
+    if ($LASTEXITCODE -eq -1978335107) {
+        Write-Host "init: winget install $Id --scope machine (elevated)"
+        winget install @installArgs --scope machine
+    }
     if ($LASTEXITCODE -ne 0) {
         throw "init: winget install $Id failed with exit code $LASTEXITCODE"
     }

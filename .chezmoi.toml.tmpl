@@ -15,6 +15,16 @@
 sourceDir = {{ .chezmoi.sourceDir | quote }}
 {{- end }}
 
+{{- /* age：只有 age-recipient.txt 有內容時才啟用，所以收件者寫進去之前，任何一台機器的
+     行為都不變。收件者必須是 age1pq1（ML-KEM-768 + X25519）：repo 是公開的，密文要擋得住
+     日後的量子電腦。不設 useBuiltinAge —— chezmoi 2.72 內建的 age 解得開 PQ 檔，卻不能
+     加密給 age1pq 收件者，所以要改登記表的機器得有 age 1.3 以上的執行檔。
+     私鑰由 .chezmoiscripts/run_before_00-age-identity 從 key.txt.age 還原。 */}}
+{{- $ageRecipient := includeTemplate "age-recipient.txt" . | trim -}}
+{{- if $ageRecipient }}
+encryption = "age"
+{{- end }}
+
 [data]
     isWSL = {{ $isWSL }}
 {{ if $p.isWindows -}}
@@ -34,4 +44,9 @@ sourceDir = {{ .chezmoi.sourceDir | quote }}
 [interpreters.ps1]
     command = "pwsh"
     args = ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]
+{{ end -}}
+{{ if $ageRecipient -}}
+[age]
+    identity = "~/.config/chezmoi/key.txt"
+    recipient = {{ $ageRecipient | quote }}
 {{ end -}}

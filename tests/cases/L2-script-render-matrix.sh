@@ -18,6 +18,8 @@ _expect() {
         # pacman 來。50-neovim 在 Arch 家族上**非空**（arch-family-support S5、D2）：它在
         # 執行期以 pacman -Q omarchy-nvim 決定要不要 clone LazyVim starter，純 Arch 沒有
         # omarchy-nvim，渲染成空會讓 nvim 沒有設定（F9）。
+        run_before_00-age-identity.sh.tmpl)                   echo 'linux linux-arm64 arch omarchy darwin-arm64 darwin-amd64' ;;
+        run_before_00-age-identity.ps1.tmpl)                  echo 'windows windows-arm64' ;;
         run_onchange_before_05-wsl-user-runtime-dir.sh.tmpl)   echo '' ;;
         run_onchange_before_10-install-packages.sh.tmpl)      echo 'linux linux-arm64 arch omarchy' ;;
         run_once_before_20-install-homebrew.sh.tmpl)          echo 'linux linux-arm64 darwin-arm64 darwin-amd64' ;;
@@ -45,7 +47,9 @@ _expect() {
 }
 
 # 表裡列到、但 source 樹裡不存在的腳本 —— 抓「整支檔案漏掉」
-for _s in run_onchange_before_05-wsl-user-runtime-dir.sh.tmpl \
+for _s in run_before_00-age-identity.sh.tmpl \
+          run_before_00-age-identity.ps1.tmpl \
+          run_onchange_before_05-wsl-user-runtime-dir.sh.tmpl \
           run_onchange_before_10-install-packages.sh.tmpl \
           run_once_before_20-install-homebrew.sh.tmpl \
           run_onchange_before_30-install-brew-packages.sh.tmpl \

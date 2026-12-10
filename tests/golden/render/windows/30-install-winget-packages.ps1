@@ -12,6 +12,9 @@ $ErrorActionPreference = 'Stop'
 # process 啟動時的快照，所以同一次 apply 裡「前一支腳本剛用 winget 裝好的東西」
 # 也不會出現在後一支腳本的 PATH 裡。這段是那兩件事共同的解法。
 foreach ($dir in @(
+    # 電腦範圍的 Links：UAC 提權時 30-install-winget-packages 會改裝到這裡。
+    # 排在使用者範圍之前；每個目錄都往前插，所以兩邊都有時以使用者範圍為準。
+    (Join-Path $env:ProgramFiles 'WinGet\Links')
     (Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links')
     (Join-Path $env:LOCALAPPDATA 'mise\shims')
     (Join-Path $env:LOCALAPPDATA 'Programs\oh-my-posh\bin')
@@ -41,6 +44,7 @@ $packages = @(
     'sharkdp.fd'
     'JesseDuffield.lazygit'
     'tree-sitter.tree-sitter-cli'
+    'FiloSottile.age'
     'JanDeDobbeleer.OhMyPosh'
     'BrechtSanders.WinLibs.POSIX.UCRT'
 )
@@ -54,8 +58,16 @@ foreach ($id in $packages) {
     Write-Output "chezmoi: winget install $id"
     # --source winget 把來源釘在社群 repo，避免同名套件在 msstore 那邊造成
     # 「需要選擇來源」的互動提示 —— chezmoi 是無人值守跑這支腳本的。
-    winget install --exact --id $id --source winget --silent `
-        --accept-package-agreements --accept-source-agreements --disable-interactivity
+    $installArgs = @('--exact', '--id', $id, '--source', 'winget', '--silent',
+        '--accept-package-agreements', '--accept-source-agreements', '--disable-interactivity')
+    winget install @installArgs
+    # winget 1.30.320 起，UAC 提權的程序不能安裝使用者範圍的 portable 套件
+    # （0x8A15007D ADMIN_CONTEXT_ACTION_PROHIBITED，winget-cli PR #6634）。改裝到
+    # 電腦範圍：那裡只有系統管理員能寫，winget 允許。ssh 登入的權杖不算 UAC 提權，不受影響。
+    if ($LASTEXITCODE -eq -1978335107) {
+        Write-Output "chezmoi: winget install $id --scope machine (elevated)"
+        winget install @installArgs --scope machine
+    }
     if ($LASTEXITCODE -ne 0) {
         throw "winget install $id failed with exit code $LASTEXITCODE"
     }
