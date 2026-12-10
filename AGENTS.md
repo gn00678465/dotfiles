@@ -63,6 +63,10 @@ agent's temporary cwd from `evals/fixtures/`, and the case directory is only
 reachable through `$0` inside `scaffold.sh`. `allowed_tools` cannot list Bash,
 so the operator grant on the command line is what lets the agent run the script.
 
+Run `tests/mesh_test.py` after changes to `mesh/`. It generates throwaway
+keys with `ssh-keygen` and never reads the real `~/.ssh` or the registry.
+Same exit codes as above.
+
 ## Platform selection
 
 Use `.chezmoitemplates/platform.toml` as the only source of OS and
@@ -125,6 +129,13 @@ and edit rules are in `docs/mesh-registry.md`. It stays in the source tree:
 machine without the identity can still apply. Read it with
 `chezmoi decrypt`. Do not edit it by hand, and never write its plaintext
 into the working tree.
+
+The `mesh` tool is `mesh/mesh.py` (commands) and `mesh/meshcore.py`
+(registry, rendering, apply): standard library only, run through
+`uv run --script`. It stays in the source tree with the registry. The
+POSIX launcher `dot_local/bin/executable_mesh` and the `mesh` function in
+the pwsh profile find it with `chezmoi source-path`; `.chezmoiignore` drops
+`.local` on Windows. `uv` is in all three package lists for this reason.
 
 ## Install scripts (`.chezmoiscripts/`)
 

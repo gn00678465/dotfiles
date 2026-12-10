@@ -9,7 +9,7 @@
   - 讀：`chezmoi decrypt mesh/mesh.json.age`
   - 寫：`chezmoi encrypt`，這一步需要 age 1.3 以上的執行檔。
 - 新機器還沒還原私鑰時，`apply` 不會碰到登記表，所以不會因為解不開而失敗。
-- 只有 `mesh` 工具可以修改登記表（工具尚未實作）。
+- 只能用 `mesh` 指令修改登記表，見下方「`mesh` 工具」。
 - `tests/cases/L3` 會檢查所有檔名像 `mesh*.json*` 的檔案，第一行必須是 age 的 armor 標頭；明文登記表進不了 repo。
 
 ## 結構
@@ -86,9 +86,77 @@
 
 `fingerprint` 必須等於由 `public_key` 算出的 SHA256 指紋。不一致時，工具拒絕讀取這份登記表。
 
+其他驗證規則：
+
+- 機器代號只能用小寫英數與連字號，不能以 `-lan` 結尾。`host_key_alias` 必須是 `mesh-<代號>`。
+- 使用者金鑰必須是 RSA 4096 位元以上，host key 必須是 RSA 3072 位元以上，演算法只能是 `ssh-rsa`。
+- 同一把公鑰不能出現兩次。每種金鑰最多一把 `current`、一把 `next`，有 `next` 就必須有 `current`。`active` 機器的兩種金鑰都必須有 `current`。
+
 ## 信任界線
 
 age 只保證讀不到內容，不保證是誰寫的：只要拿到公開的收件者，任何人都能產生一份可以解密的新登記表。所以：
 
 - `mesh apply` 套用前要列出這次新增和移除的公鑰，等使用者確認後才寫入。
 - 每台機器只接受 `revision` 大於自己最後套用值的登記表。
+
+## `mesh` 工具
+
+程式在 `mesh/mesh.py`（指令）與 `mesh/meshcore.py`（登記表、產生設定、套用），只用 Python 標準函式庫，以 `uv run --script` 執行。兩個檔案和登記表一樣只放在 repo 裡：
+
+- POSIX：`~/.local/bin/mesh` 啟動器
+- Windows：pwsh profile 裡的 `mesh` 函式
+
+兩者都用 `chezmoi source-path` 找到原始碼。
+
+本機是哪一台，由 host key（`/etc/ssh/ssh_host_rsa_key.pub`，Windows 是 `%ProgramData%\ssh\ssh_host_rsa_key.pub`）的指紋比對登記表決定；比對不到時用 `--self <代號>` 指定。
+
+### 讀取與套用
+
+| 指令 | 作用 |
+|---|---|
+| `mesh status [-v]` | 列出登記表、本機最後套用的 revision、待套用的變更，以及授權檔裡不由 mesh 管理的金鑰。 |
+| `mesh apply [--dry-run] [--yes] [-v]` | 依登記表改寫本機設定。寫入前列出新增和移除的公鑰並等待確認。 |
+| `mesh verify` | 實際連線每個別名，檢查 KEX、host key 演算法、host key 釘選、公鑰登入，以及對方是否只接受 publickey。 |
+| `mesh sshd-config [--os <系統>]` | 印出依 `policy` 產生的 sshd 強化設定，不寫入任何檔案。 |
+
+`mesh apply` 會寫入這些檔案：
+
+- `~/.ssh/mesh.conf`：每個 `active` peer 的 `<代號>`（Tailscale）與 `<代號>-lan` 區塊。`lan` 是 `.local` 名稱時加上 `AddressFamily inet`，因為 mDNS 可能先回 IPv6 link-local 位址，而對方的來源網段限制會拒絕它。
+- `~/.ssh/known_hosts.mesh`：`active` peer 的 `current` 與 `next` host key；`revoked` 機器的 host key 寫成 `@revoked`。
+- `~/.ssh/config`：最上方的 `# BEGIN ssh-mesh` 區塊，內容只有 `Include ~/.ssh/mesh.conf`。
+- 本機的授權檔（`authorized_keys_file`）：最上方的 `# BEGIN ssh-mesh` 區塊，放 `active` peer 的 `current` 與 `next` 使用者公鑰，每把都加上 `from="<allowed_sources>"`。
+- `~/.ssh/mesh-state.json`：本機代號與最後套用的 revision。
+
+遷移與清理的規則：
+
+- 第一次套用時，會移除 `config` 裡手寫的 mesh 別名 `Host` 區塊，連同緊接在前面的註解。同一行 `Host` 混有 mesh 別名和其他名稱時，工具會停下來，要你手動拆開。
+- 會移除 `known_hosts` 裡的 `mesh-<代號>` 紀錄。
+- 授權檔區塊以外，和登記表中其他機器相同的公鑰一律移除，包括已退役或撤銷的金鑰。其他金鑰保留不動，只在 `mesh status` 裡列出。
+- `rebuilding` 機器的別名與紀錄不會被移除。
+
+套用前，每個要修改的檔案先備份到 `~/.ssh/archive/<檔名>.<時間>`，再以原地覆寫的方式寫入，保留原本的權限與 Windows ACL。寫入後用 `ssh -G` 檢查每個別名，並用 `ssh-keygen -l` 解析金鑰檔；任何一步失敗就還原所有檔案。
+
+登記表的 revision 比本機最後套用的值舊時，`apply` 會拒絕套用。在 Windows 上寫入 `administrators_authorized_keys` 需要提權的工作階段，用 `ssh` 登入的工作階段就可以。
+
+### 修改登記表
+
+| 指令 | 作用 |
+|---|---|
+| `mesh join <代號> --lan <位址或 none> [--user <名稱>]` | 在新機器或 `rebuilding` 的機器上執行。沒有 `~/.ssh/id_rsa4096_<主機名稱>_<年月>` 就產生一把，讀取 host key 與 Tailscale 位址，然後把機器設為 `active`。 |
+| `mesh rotate start [--host --pub <檔案>]` | 加入 `next` 金鑰。使用者金鑰由工具產生；host key 要用 `--pub` 指定新公鑰。 |
+| `mesh rotate finish [--host] [--force]` | `next` 改為 `current`，原本的 `current` 改為 `retired`。輪換使用者金鑰時，會先只用新金鑰連一次每個 peer，全部成功才寫入。 |
+| `mesh retire <代號>` | 退役：狀態改為 `retired`，所有金鑰改為 `retired`。 |
+| `mesh revoke <代號>` | 緊急撤銷：狀態改為 `revoked`，所有金鑰改為 `retired`，其 host key 在每台機器上被標成 `@revoked`。 |
+| `mesh set <代號> <欄位>=<值>…` | 修改 `user`、`authorized_keys_file`、`hardened`、`addresses` 的欄位。值寫 `none` 代表 `null`。 |
+| `mesh set policy <清單欄位>=<a,b,…>` | 修改 `policy` 的清單欄位。 |
+
+每個修改指令都依同樣的流程執行：
+
+1. 確認 `mesh/mesh.json.age` 沒有未提交的變更。
+2. 執行 `git pull --ff-only`；用 `--no-pull` 可以略過。
+3. 在記憶體裡修改，`revision` 加 1，重新驗證。
+4. 列出差異（不含公鑰本身），等待確認（`--yes` 可以略過）。
+5. 加密，確認解密後內容相同，再寫回並 commit。
+
+工具不會自動 push。push 之後，其他機器要先 `git pull`，再執行 `mesh apply`。
+

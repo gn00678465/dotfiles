@@ -13,6 +13,8 @@ key.txt.age
 mesh/
 
 {{ if $p.isWindows }}
+# dot_local/ 只有 mesh 的 POSIX 啟動器；Windows 用 pwsh profile 裡的 mesh 函式。
+.local
 # zsh 那一套在 Windows 上沒有對應物。Windows 讀的是 AppData\ 底下的 nvim/uv 路徑，
 # ~/.config 底下那兩份是 POSIX 專用的。
 .zshrc
