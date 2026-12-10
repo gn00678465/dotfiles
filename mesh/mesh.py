@@ -87,7 +87,8 @@ def cmd_apply(args: argparse.Namespace) -> int:
 def probe(cmd: list[str], pol: dict) -> list[str]:
     """連一次對方並回傳不符合政策的項目；空清單代表通過。"""
     try:
-        r = subprocess.run(cmd, capture_output=True, timeout=VERIFY_TIMEOUT * 3)
+        # stdin 不繼承：在 ssh 工作階段裡執行時，Windows 的 ssh.exe 會等這個 stdin 而卡住。
+        r = subprocess.run(cmd, capture_output=True, stdin=subprocess.DEVNULL, timeout=VERIFY_TIMEOUT * 3)
     except subprocess.TimeoutExpired:
         return ["逾時"]
     err = r.stderr.decode("utf-8", "replace")

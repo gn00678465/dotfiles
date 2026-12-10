@@ -32,6 +32,7 @@ ID_RE = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
 KEY_RE = re.compile(r"(?:^|\s)((?:ssh|ecdsa|sk)-[A-Za-z0-9@.-]+)\s+([A-Za-z0-9+/]+={0,2})(?=\s|$)")
 HEADER_RE = re.compile(r"^\s*(host|match)(?:\s+|\s*=\s*)(.*)$", re.IGNORECASE)
 LIVE = ("current", "next")
+RUN_TIMEOUT = 120
 
 
 class MeshError(Exception):
@@ -162,11 +163,16 @@ def validate_key(kind: str, k: dict, seen: dict[str, str], mid: str) -> list[str
     return errs
 
 
-def run(cmd: list[str], *, data: bytes | None = None, check: bool = True) -> subprocess.CompletedProcess:
+def run(cmd: list[str], *, data: bytes | None = None, check: bool = True,
+        timeout: int = RUN_TIMEOUT) -> subprocess.CompletedProcess:
     try:
-        r = subprocess.run(cmd, input=data, capture_output=True)
+        # 沒有 data 時 stdin 不繼承：在 ssh 工作階段裡，Windows 的 ssh.exe 會等這個 stdin 而卡住。
+        r = subprocess.run(cmd, input=data, capture_output=True, timeout=timeout,
+                           stdin=None if data is not None else subprocess.DEVNULL)
     except FileNotFoundError as e:
         raise MeshError(f"找不到指令 {cmd[0]}") from e
+    except subprocess.TimeoutExpired as e:
+        raise MeshError(f"{' '.join(cmd[:3])} 超過 {timeout} 秒沒有結束") from e
     if check and r.returncode != 0:
         err = r.stderr.decode("utf-8", "replace").strip()
         raise MeshError(f"{' '.join(cmd[:3])} 失敗（結束碼 {r.returncode}）：{err}")
@@ -437,8 +443,14 @@ def read_text(path: Path) -> str | None:
 
 
 def write_text(path: Path, text: str) -> None:
-    if not path.exists() and os.name != "nt":
+    if not path.exists():
         os.close(os.open(path, os.O_CREAT | os.O_WRONLY, 0o600))
+        if os.name == "nt":
+            # 新檔會繼承 ~/.ssh 的 ACL，其中可能有其他群組（例如 CodexSandboxUsers）；
+            # Windows 的 ssh 拒絕讀取別人也能存取的設定檔。比照既有的 config：
+            # 不繼承，只給 SYSTEM、Administrators 與本人。
+            run(["icacls", str(path), "/inheritance:r", "/grant:r", "*S-1-5-18:F", "*S-1-5-32-544:F",
+                 f"{os.environ['USERNAME']}:F"])
     # 原地覆寫而不是 rename：保留既有檔案的權限與 Windows ACL（授權檔只能給 Administrators 與 SYSTEM）。
     with open(path, "w", encoding="utf-8", newline="") as f:
         f.write(text)
