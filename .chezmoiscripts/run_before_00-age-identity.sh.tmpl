@@ -26,9 +26,33 @@ fi
 
 mkdir -p "$(dirname "$id")"
 tmp="$id.tmp.$$"
-trap 'rm -f "$tmp"' EXIT INT TERM
-echo "chezmoi: restoring the age identity; passphrase is in Vaultwarden (dotfiles age identity)" >&2
-(umask 077 && "$CHEZMOI_EXECUTABLE" age decrypt --passphrase --output "$tmp" "$src")
+trap 'stty echo </dev/tty 2>/dev/null; rm -f "$tmp"' EXIT
+trap 'exit 130' INT TERM
+echo "chezmoi: restoring the age identity from key.txt.age" >&2
+# Our own labelled prompt: chezmoi's full-screen passphrase prompt does not
+# render inside a script on Windows, so both platforms ask here and pass the
+# line to `--no-tty`, which reads it from stdin (a pipe, never argv).
+n=0
+while :; do
+    n=$((n + 1))
+    # Echo goes off before the label appears, so nothing typed after it can echo.
+    stty -echo </dev/tty
+    printf 'age passphrase (Vaultwarden: dotfiles age identity, input hidden): ' >/dev/tty
+    IFS= read -r pw </dev/tty || pw=
+    stty echo </dev/tty
+    printf '\n' >/dev/tty
+    if (umask 077 && printf '%s\n' "$pw" |
+        "$CHEZMOI_EXECUTABLE" --no-tty age decrypt --passphrase --output "$tmp" "$src" >/dev/null); then
+        break
+    fi
+    if [ "$n" -ge 3 ]; then
+        pw=
+        echo "chezmoi: age identity not restored after 3 attempts" >&2
+        exit 1
+    fi
+done
+pw=
 chmod 600 "$tmp"
 mv "$tmp" "$id"
+echo "chezmoi: age identity restored to $id" >&2
 {{ end -}}

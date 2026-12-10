@@ -22,13 +22,23 @@ if ([Console]::IsInputRedirected) {
 New-Item -ItemType Directory -Force (Split-Path $id) | Out-Null
 $tmp = "$id.tmp.$PID"
 try {
-    Write-Host 'chezmoi: restoring the age identity; passphrase is in Vaultwarden (dotfiles age identity)'
-    & $env:CHEZMOI_EXECUTABLE age decrypt --passphrase --output $tmp $src
-    if ($LASTEXITCODE -ne 0) { throw "chezmoi age decrypt failed ($LASTEXITCODE)" }
+    Write-Host 'chezmoi: restoring the age identity from key.txt.age'
+    # 自己顯示標籤來讀密碼：chezmoi 的全螢幕密碼提示在 Windows 的腳本裡畫不出來。
+    # 密碼經管線交給 `--no-tty`（它從 stdin 讀一行），不經過命令列參數。
+    for ($n = 1; ; $n++) {
+        $secure = Read-Host -AsSecureString -Prompt 'age passphrase (Vaultwarden: dotfiles age identity)'
+        $pw = [Net.NetworkCredential]::new('', $secure).Password
+        $pw | & $env:CHEZMOI_EXECUTABLE --no-tty age decrypt --passphrase --output $tmp $src | Out-Null
+        $ok = $LASTEXITCODE -eq 0
+        $pw = $null
+        if ($ok) { break }
+        if ($n -ge 3) { throw 'chezmoi: age identity not restored after 3 attempts' }
+    }
     # 家目錄繼承下來的 ACL 可能多給別的群組讀取權；私鑰只留給目前使用者。
     icacls $tmp /inheritance:r /grant:r "${env:USERNAME}:F" | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "icacls failed ($LASTEXITCODE)" }
     Move-Item -Force $tmp $id
+    Write-Host "chezmoi: age identity restored to $id"
 } finally {
     Remove-Item $tmp -ErrorAction SilentlyContinue
 }
