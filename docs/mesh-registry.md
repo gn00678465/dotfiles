@@ -138,6 +138,11 @@ age 只保證讀不到內容，不保證是誰寫的：只要拿到公開的收�
 
 登記表的 revision 比本機最後套用的值舊時，`apply` 會拒絕套用。在 Windows 上寫入 `administrators_authorized_keys` 需要提權的工作階段，用 `ssh` 登入的工作階段就可以。
 
+Windows 上的限制：
+
+- 讀取 host key 和 `administrators_authorized_keys` 都需要提權。沒提權時，`status` 與 `apply` 會停下來並說明原因；`verify` 改用 `mesh-state.json` 記錄的代號判斷本機。
+- 在 `ssh` 登入的工作階段裡，往外發起的 ssh 連線會在讀完設定後卡住，原因未查明。`mesh verify` 要在本機的一般終端機執行。
+
 ### 修改登記表
 
 | 指令 | 作用 |

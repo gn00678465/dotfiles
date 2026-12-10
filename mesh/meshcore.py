@@ -250,7 +250,11 @@ def detect_self(reg: dict, ssh_dir: Path, override: str | None) -> str:
         if override not in reg["machines"]:
             raise MeshError(f"登記表沒有 {override}")
         return override
-    text = read_text(host_key_pub())
+    try:
+        text = read_text(host_key_pub())
+    except MeshError:
+        # Windows 上沒提權的工作階段讀不到 host key；改用上次 apply 記下的代號。
+        text = None
     if text:
         fp = fingerprint(key_blob(text)[1])
         hits = [mid for mid, m in reg["machines"].items()
