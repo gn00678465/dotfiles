@@ -1,5 +1,5 @@
 {{- $p := includeTemplate "platform.toml" . | fromToml -}}
-{{ if $p.isWindows -}}
+{{ if and $p.isWindows $p.meshMember -}}
 #Requires -Version 7
 # 還原解密 encrypted_ 檔案用的 age 私鑰。repo 裡只有 key.txt.age：私鑰以密碼
 # （scrypt）加密，密碼存在 Vaultwarden。POSIX 版是 00-age-identity.sh.tmpl，兩邊逐條對稱。

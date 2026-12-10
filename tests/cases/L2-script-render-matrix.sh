@@ -402,7 +402,7 @@ unset _ds_arch _ds_linux
 #
 # 修法是讓 chezmoi 用它自己的直譯器設定跑：那份設定由 .chezmoi.toml.tmpl 產生，
 # 而且**在同一次 init --apply 裡就生效**（實測：自訂直譯器留下了記號）。
-_cfg_win=$(render_file windows .chezmoi.toml.tmpl)
+_cfg_win=$(render_config windows)
 assert_contains "Windows 的設定有釘住 .ps1 的直譯器" "$_cfg_win" '[interpreters.ps1]'
 assert_contains "直譯器是 pwsh（不是 Windows PowerShell 5.1）" "$_cfg_win" 'command = "pwsh"'
 assert_contains "直譯器帶 -ExecutionPolicy Bypass（Restricted 下腳本一律拒載）" \
@@ -416,9 +416,31 @@ assert_contains "直譯器的最後一個參數是 -File（腳本路徑接在後
 # POSIX 端不得出現這段：那裡沒有 execution policy，多一個設定就是多一條分歧。
 for _os in linux linux-arm64 darwin-arm64 darwin-amd64; do
     assert_not_contains "$_os 的設定沒有 interpreters 區段" \
-        "$(render_file "$_os" .chezmoi.toml.tmpl)" 'interpreters'
+        "$(render_config "$_os")" 'interpreters'
 done
 unset _cfg_win _os
+
+# ---------- 不加入 SSH mesh 的機器 ----------
+# age 私鑰目前只用來解開 mesh 登記表。config 帶 mesh = false 的機器不設定 age、不還原
+# 私鑰，也不部署 mesh 工具；沒有這個 key 的 config（開關出現前就設定好的機器）照舊加入。
+for _os in linux windows; do
+    _cfg=$(render_config "$_os-nomesh")
+    assert_contains "$_os 不加入時 config 記下 mesh = false" "$_cfg" 'mesh = false'
+    assert_not_contains "$_os 不加入時不設定 age 加密" "$_cfg" 'encryption'
+    assert_not_contains "$_os 不加入時沒有 [age] 區段" "$_cfg" '[age]'
+    _cfg=$(render_config "$_os")
+    assert_contains "$_os 沒有 mesh key 時視為加入" "$_cfg" 'mesh = true'
+    assert_contains "$_os 加入時設定 age 加密" "$_cfg" 'encryption = "age"'
+done
+assert_blank "不加入的 POSIX 機器不還原 age 私鑰" \
+    "$(render_file linux-nomesh .chezmoiscripts/run_before_00-age-identity.sh.tmpl)"
+assert_blank "不加入的 Windows 機器不還原 age 私鑰" \
+    "$(render_file windows-nomesh .chezmoiscripts/run_before_00-age-identity.ps1.tmpl)"
+assert_not_contains "不加入的 Windows 機器的 profile 沒有 mesh 函式" \
+    "$(render_file windows-nomesh private_dot_config/powershell/profile.ps1.tmpl)" 'function mesh'
+assert_contains "加入的 Windows 機器的 profile 有 mesh 函式" \
+    "$(render_file windows private_dot_config/powershell/profile.ps1.tmpl)" 'function mesh'
+unset _cfg _os
 
 # ---------- M12 的處置----------
 # zig 進 winget 清單的唯一理由是「當 nvim-treesitter 的 C compiler」。實測推翻：

@@ -110,6 +110,17 @@ age 只保證讀不到內容，不保證是誰寫的：只要拿到公開的收�
 
 本機是哪一台，由 host key（`/etc/ssh/ssh_host_rsa_key.pub`，Windows 是 `%ProgramData%\ssh\ssh_host_rsa_key.pub`）的指紋比對登記表決定；比對不到時用 `--self <代號>` 指定。
 
+### 不加入 mesh 的機器
+
+age 私鑰目前只用來解開登記表，所以不加入 mesh 的機器不需要它。每台機器的 chezmoi config 有一個 `mesh` 值：
+
+- 第一次 `chezmoi init` 時會問「Join the SSH mesh」，預設是加入。回答否，config 會記下 `mesh = false`，之後不再問。
+- 回答否的機器，`chezmoi apply` 不設定 age、不詢問密碼短語、不還原私鑰，也不部署 `mesh` 啟動器或 pwsh 函式。`uv` 和 `age` 仍會安裝，它們本身是通用工具。
+- 沒有終端機時不會詢問，直接當作加入。要讓這種機器不加入，先在 config 的 `[data]` 寫入 `mesh = false` 再執行 `chezmoi init`。
+- 在這個開關出現前就設定好的機器，config 裡沒有這個值，一律當作加入，行為不變。
+
+不加入的機器也不會出現在登記表裡。就算在那台機器上執行 `mesh apply`，也會停在「無法從 host key 判斷本機是哪一台」，不會寫入任何檔案。
+
 ### 讀取與套用
 
 | 指令 | 作用 |

@@ -151,6 +151,12 @@ render_file() { # os path-relative-to-repo
     cm "$1" execute-template < "$REPO/$2"
 }
 
+# 渲染 .chezmoi.toml.tmpl 本身。它用到 promptBoolOnce，這個函式只在 --init 模式下有定義，
+# 而且是解析期檢查：少了 --init，就算那個分支不會執行，整份模板也會渲染失敗。
+render_config() { # os
+    cm "$1" execute-template --init < "$REPO/.chezmoi.toml.tmpl"
+}
+
 # 六個組合，不是四個：每個平台的兩個 arch 都要渲染，L11 才能證明腳本不依賴 arch。
 # omarchy 是第八個：正式版 omarchy 的 ID=omarchy 只靠 ID_LIKE 走到 pacman，它必須
 # 在每一層與 arch 得到相同的結果。

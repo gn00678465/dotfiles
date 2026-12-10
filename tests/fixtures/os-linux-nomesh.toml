@@ -1,0 +1,13 @@
+# 與 os-linux.toml 相同，再加 mesh = false：不加入 SSH mesh 的機器。用來證明這種機器
+# 不還原 age 私鑰、不設定 age、不部署 mesh 啟動器。
+[data]
+    osOverride = "linux"
+    distroOverride = "debian"
+    # Debian 的 /etc/os-release 沒有 ID_LIKE 這一行。不釘這個 key，platform.toml
+    # 會退回渲染主機自己的 idLike，於是 ID_LIKE 含 arch 的主機（omarchy、Manjaro、
+    # EndeavourOS）會把這個 fixture 算成 pacman。釘 distroOverride 擋不住它：
+    # 發行版判斷是 ID 或 ID_LIKE 任一命中。
+    distroLikeOverride = ""
+    archOverride = "amd64"
+    isWSL = false
+    mesh = false

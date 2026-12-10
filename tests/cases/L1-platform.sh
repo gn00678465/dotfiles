@@ -82,7 +82,7 @@ _cfg_src=$(cat "$REPO/.chezmoi.toml.tmpl")
 assert_not_contains "生產用的 .chezmoi.toml.tmpl 原始碼沒有 osOverride" "$_cfg_src" "osOverride"
 assert_not_contains "生產用的 .chezmoi.toml.tmpl 原始碼沒有 archOverride" "$_cfg_src" "archOverride"
 # 原始碼沒有還不夠：它是模板，值也可能是算出來的。連渲染結果一起釘。
-_cfg_out=$(render_file native .chezmoi.toml.tmpl 2>&1)
+_cfg_out=$(render_config native 2>&1)
 assert_not_contains "渲染後的生產 config 沒有 osOverride" "$_cfg_out" "osOverride"
 assert_not_contains "渲染後的生產 config 沒有 archOverride" "$_cfg_out" "archOverride"
 # S4：distroOverride 同理。生產 config 一旦帶這個 key，Debian 機器會走 pacman

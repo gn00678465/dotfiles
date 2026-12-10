@@ -3,7 +3,7 @@
 
       {{- $p := includeTemplate "platform.toml" . | fromToml -}}
 
-  然後讀 $p.os / $p.arch / $p.isWindows / $p.isPosix / $p.brewPrefix / $p.distro / $p.pkgManager。
+  然後讀 $p.os / $p.arch / $p.isWindows / $p.isPosix / $p.brewPrefix / $p.distro / $p.pkgManager / $p.meshMember。
   不要在別的地方寫 `eq .chezmoi.os "..."` 或自己拼 brew prefix —— 這個 repo 現在有
   三個目標平台，平台知識散開就會出現「某一支腳本忘了跟上」的那種錯。
 
@@ -52,6 +52,10 @@
 {{- else if eq $os "darwin" -}}
 {{-   $brewPrefix = (eq $arch "arm64") | ternary "/opt/homebrew" "/usr/local" -}}
 {{- end -}}
+{{- /* 這台是否加入 SSH mesh，由 .chezmoi.toml.tmpl 寫進 data.mesh。在這個開關出現之前
+       產生的 config 沒有這個 key，那些機器都是 mesh 成員，所以缺 key 視為加入。 */ -}}
+{{- $meshMember := true -}}
+{{- if hasKey . "mesh" -}}{{- $meshMember = .mesh -}}{{- end -}}
 os = {{ $os | quote }}
 arch = {{ $arch | quote }}
 isWindows = {{ eq $os "windows" }}
@@ -59,3 +63,4 @@ isPosix = {{ ne $os "windows" }}
 brewPrefix = {{ $brewPrefix | quote }}
 distro = {{ $distro | quote }}
 pkgManager = {{ $pkgManager | quote }}
+meshMember = {{ $meshMember }}

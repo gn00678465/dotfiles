@@ -13,6 +13,11 @@ done
 for _os in $WINDOWS_OSES; do
     assert_eq "$_os 的 managed 清單" "$(cat "$GOLDEN/managed-windows.txt")" "$(_managed "$_os")"
 done
+# 不加入 SSH mesh 的機器只少了 mesh 啟動器；Windows 本來就不部署它（用 profile 裡的函式）。
+assert_eq "linux-nomesh 的 managed 清單只少了 mesh 啟動器" \
+    "$(grep -vx '.local/bin/mesh' "$GOLDEN/managed-posix.txt")" "$(_managed linux-nomesh)"
+assert_eq "windows-nomesh 的 managed 清單與加入的機器相同" \
+    "$(cat "$GOLDEN/managed-windows.txt")" "$(_managed windows-nomesh)"
 
 # 上面的 golden 一旦被誰「順手更新」就會失去意義，所以把最關鍵的幾條互斥性
 # 再獨立寫一次。這幾條是使用者真的會看到的後果。

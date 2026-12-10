@@ -1,5 +1,5 @@
 {{- $p := includeTemplate "platform.toml" . | fromToml -}}
-{{ if $p.isPosix -}}
+{{ if and $p.isPosix $p.meshMember -}}
 #!/bin/sh
 # Restore the age identity that decrypts this repo's encrypted_ files.
 # The repo holds it only as key.txt.age, encrypted with a passphrase (scrypt);

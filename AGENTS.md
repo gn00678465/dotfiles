@@ -106,7 +106,8 @@ cc-statusline version.
 ## Encryption (age)
 
 `.chezmoi.toml.tmpl` sets `encryption = "age"` and the `[age]` table only
-when `.chezmoitemplates/age-recipient.txt` is non-empty. The recipient must be
+when `.chezmoitemplates/age-recipient.txt` is non-empty and the machine is in
+the SSH mesh (see below). The recipient must be
 an `age1pq1` key (ML-KEM-768 + X25519): the repository is public, and its
 ciphertext must resist future quantum attacks. Do not add classic `age1` or
 SSH recipients; age refuses to mix them with `age1pq1` recipients anyway.
@@ -136,6 +137,17 @@ The `mesh` tool is `mesh/mesh.py` (commands) and `mesh/meshcore.py`
 POSIX launcher `dot_local/bin/executable_mesh` and the `mesh` function in
 the pwsh profile find it with `chezmoi source-path`; `.chezmoiignore` drops
 `.local` on Windows. `uv` is in all three package lists for this reason.
+
+Mesh membership is per machine: `data.mesh` in the chezmoi config, read
+through `$p.meshMember` from `platform.toml`. A config without the key
+counts as a member, which keeps machines set up before the switch unchanged.
+`.chezmoi.toml.tmpl` asks once with `promptBoolOnce`, and only when stdin is
+a terminal: without one, chezmoi v2.72.0 fails the whole init at the prompt.
+A non-member gets no `encryption`/`[age]` config, no identity restore, and
+no launcher or pwsh `mesh` function; `uv` and `age` still install. Gate any
+new mesh-only target on `$p.meshMember`. `tests/fixtures/os-*-nomesh.toml`
+cover the non-member side. Render `.chezmoi.toml.tmpl` in tests with
+`render_config`: `promptBoolOnce` exists only under `--init`.
 
 ## Install scripts (`.chezmoiscripts/`)
 

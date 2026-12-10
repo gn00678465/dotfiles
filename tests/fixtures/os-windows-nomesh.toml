@@ -1,0 +1,7 @@
+# 與 os-windows.toml 相同，再加 mesh = false：不加入 SSH mesh 的機器。用來證明這種機器
+# 不還原 age 私鑰、不設定 age、不部署 mesh 啟動器。
+[data]
+    osOverride = "windows"
+    archOverride = "amd64"
+    isWSL = false
+    mesh = false
