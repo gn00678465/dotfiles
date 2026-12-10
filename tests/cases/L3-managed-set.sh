@@ -66,7 +66,10 @@ unset _f
 _files=$(git -C "$REPO" ls-files -co --exclude-standard)
 _secret=$(cd "$REPO" && printf '%s\n' "$_files" | tr '\n' '\0' | xargs -0 grep -lF -- "AGE-SECRET""-KEY-" 2>/dev/null || true)
 assert_blank "repo 裡沒有明文的 age 私鑰（只能有 key.txt.age）" "$_secret"
-# mesh 登記表只能以 chezmoi 加密後的形式（encrypted_*.age）進 repo。
-_plain=$(printf '%s\n' "$_files" | awk -F/ '$NF ~ /mesh.*\.json/ && $NF !~ /^encrypted_.*\.age$/')
+# mesh 登記表只能以 age 密文進 repo。看內容不看檔名：檔名寫對、內容卻是明文，
+# 才是真正會外洩的情況。
+_plain=$(printf '%s\n' "$_files" | awk -F/ '$NF ~ /mesh.*\.json/' | while IFS= read -r _f; do
+    [ "$(head -n 1 "$REPO/$_f")" = "-----BEGIN AGE ENCRYPTED FILE-----" ] || printf '%s\n' "$_f"
+done)
 assert_blank "mesh 登記表沒有以明文進 repo" "$_plain"
-unset _files _secret _plain
+unset _files _secret _plain _f

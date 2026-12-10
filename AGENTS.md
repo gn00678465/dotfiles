@@ -113,8 +113,18 @@ later; it is in all three package lists. Decryption alone needs no binary.
 Never commit the plaintext identity. Only `key.txt.age` belongs in the repo,
 and `.chezmoiignore` keeps it out of `$HOME`.
 `tests/cases/L3` fails when any file that `git add -A` would take holds a
-plaintext age secret key, or when a `mesh*.json` is not an `encrypted_*.age`
-source file.
+plaintext age secret key, or when a file named like `mesh*.json*` does not
+start with the age armor header.
+
+## SSH mesh registry
+
+`mesh/mesh.json.age` is the encrypted registry of SSH mesh machines: users,
+addresses, user and host public keys, and the shared SSH policy. Its schema
+and edit rules are in `docs/mesh-registry.md`. It stays in the source tree:
+`.chezmoiignore` excludes `mesh/`, so apply never decrypts it and a new
+machine without the identity can still apply. Read it with
+`chezmoi decrypt`. Do not edit it by hand, and never write its plaintext
+into the working tree.
 
 ## Install scripts (`.chezmoiscripts/`)
 
