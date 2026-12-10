@@ -16,6 +16,9 @@ $ErrorActionPreference = 'Stop'
 # process 啟動時的快照，所以同一次 apply 裡「前一支腳本剛用 winget 裝好的東西」
 # 也不會出現在後一支腳本的 PATH 裡。這段是那兩件事共同的解法。
 foreach ($dir in @(
+    # 電腦範圍的 Links：UAC 提權時 30-install-winget-packages 會改裝到這裡。
+    # 排在使用者範圍之前；每個目錄都往前插，所以兩邊都有時以使用者範圍為準。
+    (Join-Path $env:ProgramFiles 'WinGet\Links')
     (Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Links')
     (Join-Path $env:LOCALAPPDATA 'mise\shims')
     (Join-Path $env:LOCALAPPDATA 'Programs\oh-my-posh\bin')

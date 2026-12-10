@@ -176,6 +176,13 @@ Keep the POSIX and Windows scripts consistent:
   script never contains `pacman -Sy`, so keep the exact commands out of it.
 - `30-install-winget-packages`: Do not add `Microsoft.PowerShell` or `Git.Git`.
   They belong in `init.ps1`: chezmoi needs git to clone and pwsh 7 to run scripts.
+- `30-install-winget-packages` and `init.ps1`: When `winget install` exits
+  with `0x8A15007D` (`ADMIN_CONTEXT_ACTION_PROHIBITED`), retry once with
+  `--scope machine`. Since winget 1.30.320 (winget-cli PR #6634), a
+  UAC-elevated process may not install a user-scope portable package; machine
+  scope is writable only by administrators and is allowed. An ssh logon token
+  does not count as UAC elevation. `windows-path.ps1` and `init.ps1` therefore
+  also put `%ProgramFiles%\WinGet\Links` on PATH, before the user-scope Links.
 - `35-install-ps-modules`: Install Windows PowerShell Gallery modules that
   winget does not provide. The current module is PSFzf.
 - `40-git-lfs`: Keep `run_onchange_after_` on both platforms.
