@@ -1,0 +1,313 @@
+#!/usr/bin/env python3
+"""mesh 工具（mesh/mesh.py、mesh/meshcore.py）的測試。
+
+金鑰在暫存目錄用 ssh-keygen 現產，不讀真實的 ~/.ssh 或登記表。
+結束碼：0 全部通過；1 有斷言失敗；2 無法執行（缺 ssh／ssh-keygen）。
+"""
+from __future__ import annotations
+
+import contextlib
+import copy
+import io
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO / "mesh"))
+import mesh  # noqa: E402
+import meshcore as mc  # noqa: E402
+
+KEYS: dict[str, str] = {}
+WORK = Path(tempfile.mkdtemp(prefix="mesh-test-"))
+
+
+def keygen(name: str, bits: int, kind: str = "rsa") -> str:
+    path = WORK / "keys" / name
+    path.parent.mkdir(exist_ok=True)
+    args = ["-t", kind] + (["-b", str(bits)] if kind == "rsa" else [])
+    subprocess.run(["ssh-keygen", "-q", *args, "-N", "", "-C", name, "-f", str(path)], check=True)
+    return path.with_suffix(".pub").read_text().strip()
+
+
+def entry(pub: str, state: str = "current", comment: str | None = None) -> dict:
+    return mesh.key_entry(pub, state, comment)
+
+
+def registry() -> dict:
+    def machine(os_name: str, user: str, mid: str, lan: str | None, status: str = "active") -> dict:
+        return {"status": status, "os": os_name, "user": user, "host_key_alias": f"mesh-{mid}",
+                "addresses": {"tailscale": mid, "tailscale_v4": f"100.64.0.{len(mid)}",
+                              "tailscale_v6": None, "lan": lan},
+                "authorized_keys_file": "~/.ssh/authorized_keys", "hardened": None,
+                "user_keys": [], "host_keys": []}
+    reg = {"schema": 1, "revision": 5, "updated": "2026-12-10",
+           "policy": {"kex_algorithms": ["mlkem768x25519-sha256"], "host_key_algorithms": ["rsa-sha2-512"],
+                      "pubkey_accepted_algorithms": ["rsa-sha2-512"],
+                      "user_key": {"type": "rsa", "bits": 4096, "passphrase": False},
+                      "password_authentication": False,
+                      "allowed_sources": ["192.0.2.0/24", "100.64.0.0/10"]},
+           "machines": {"mac": machine("macos", "alice", "mac", "Alices-Mac.local"),
+                        "win": machine("windows", "bob", "win", "192.0.2.73"),
+                        "old": machine("arch", "carol", "old", None, "retired"),
+                        "new": machine("arch", "dave", "new", None, "rebuilding")}}
+    m = reg["machines"]
+    m["mac"]["user_keys"] = [entry(KEYS["mac_user"], comment="mac-1")]
+    m["mac"]["host_keys"] = [entry(KEYS["mac_host"])]
+    m["win"]["user_keys"] = [entry(KEYS["win_user"], comment="win-1")]
+    m["win"]["host_keys"] = [entry(KEYS["win_host"])]
+    m["old"]["user_keys"] = [entry(KEYS["old_user"], "retired", "old-1")]
+    mc.validate(reg)
+    return reg
+
+
+def ssh_dir(config: str = "", authorized: str = "", known_hosts: str = "") -> Path:
+    d = Path(tempfile.mkdtemp(dir=WORK))
+    for name, text in (("config", config), ("authorized_keys", authorized), ("known_hosts", known_hosts)):
+        if text:
+            (d / name).write_text(text)
+    priv = WORK / "keys" / "mac_user"
+    shutil.copy(priv, d / "id_rsa4096_mac_1")
+    shutil.copy(priv.with_suffix(".pub"), d / "id_rsa4096_mac_1.pub")
+    return d
+
+
+def quiet(fn, *args, **kwargs):
+    with contextlib.redirect_stdout(io.StringIO()):
+        return fn(*args, **kwargs)
+
+
+class Validate(unittest.TestCase):
+    def test_accepts_registry(self):
+        mc.validate(registry())
+
+    def assert_rejected(self, reg: dict, needle: str):
+        with self.assertRaises(mc.MeshError) as cm:
+            mc.validate(reg)
+        self.assertIn(needle, str(cm.exception))
+
+    def test_fingerprint_must_match_key(self):
+        reg = registry()
+        reg["machines"]["win"]["user_keys"][0]["fingerprint"] = reg["machines"]["mac"]["user_keys"][0]["fingerprint"]
+        self.assert_rejected(reg, "不符")
+
+    def test_rejects_ed25519_and_short_rsa(self):
+        reg = registry()
+        reg["machines"]["win"]["user_keys"] = [entry(KEYS["ed25519"])]
+        self.assert_rejected(reg, "不是 ssh-rsa")
+        reg = registry()
+        reg["machines"]["win"]["user_keys"] = [entry(KEYS["rsa2048"])]
+        self.assert_rejected(reg, "低於 4096")
+
+    def test_rejects_duplicate_key_and_two_current(self):
+        reg = registry()
+        reg["machines"]["win"]["user_keys"] = [entry(KEYS["mac_user"])]
+        self.assert_rejected(reg, "已出現在")
+        reg = registry()
+        reg["machines"]["win"]["user_keys"].append(entry(KEYS["next_user"]))
+        self.assert_rejected(reg, "最多一把 current")
+        reg = registry()
+        reg["machines"]["win"]["user_keys"] = [entry(KEYS["win_user"], "next")]
+        self.assert_rejected(reg, "有 next 卻沒有 current")
+
+    def test_active_needs_current_keys_and_alias(self):
+        reg = registry()
+        reg["machines"]["win"]["host_keys"] = []
+        self.assert_rejected(reg, "必須有 current")
+        reg = registry()
+        reg["machines"]["win"]["host_key_alias"] = "win"
+        self.assert_rejected(reg, "mesh-win")
+
+
+class Render(unittest.TestCase):
+    def test_conf_has_only_active_peers(self):
+        reg = registry()
+        reg["machines"]["mac"]["user_keys"].append(entry(KEYS["next_user"], "next", "mac-2"))
+        text = mc.render_conf(reg, "win", [Path("/k/current"), Path("/k/next")], Path("/k/known_hosts.mesh"))
+        hosts = [line.split()[1] for line in text.splitlines() if line.startswith("Host ")]
+        self.assertEqual(hosts, ["mac", "mac-lan"])
+        self.assertLess(text.index("/k/current"), text.index("/k/next"))
+        lan = text[text.index("Host mac-lan"):]
+        self.assertIn("HostName Alices-Mac.local", lan)
+        self.assertIn("AddressFamily inet", lan)
+        self.assertNotIn("AddressFamily", text[:text.index("Host mac-lan")])
+
+    def test_known_hosts_pins_live_keys_and_revokes(self):
+        reg = registry()
+        reg["machines"]["old"]["host_keys"] = [entry(KEYS["old_host"], "retired")]
+        reg["machines"]["old"]["status"] = "revoked"
+        text = mc.render_known_hosts(reg, "mac")
+        self.assertIn(f"mesh-win {KEYS['win_host'].split(' ')[0]} {KEYS['win_host'].split()[1]}", text)
+        self.assertIn(f"@revoked * ssh-rsa {KEYS['old_host'].split()[1]}", text)
+        self.assertNotIn(KEYS["mac_host"].split()[1], text)
+
+    def test_authorized_migrates_and_keeps_unmanaged(self):
+        reg = registry()
+        old = "\n".join([KEYS["win_user"], KEYS["ed25519"], KEYS["old_user"], KEYS["mac_user"]]) + "\n"
+        new = mc.render_authorized(reg, "mac", old)
+        lines = new.splitlines()
+        self.assertTrue(lines[0].startswith(mc.BEGIN))
+        block = lines[:lines.index(mc.END) + 1]
+        self.assertEqual(len([x for x in block if mc.key_in_line(x)]), 1)
+        self.assertIn('from="192.0.2.0/24,100.64.0.0/10" ssh-rsa', block[1])
+        self.assertTrue(block[1].endswith("mesh:win:win-1"))
+        rest = "\n".join(lines[len(block):])
+        self.assertIn(KEYS["ed25519"], rest)
+        self.assertIn(KEYS["mac_user"], rest)
+        self.assertNotIn(KEYS["old_user"].split()[1], new)
+        self.assertEqual(new.count(KEYS["win_user"].split()[1]), 1)
+        self.assertEqual(mc.render_authorized(reg, "mac", new), new)
+
+    def test_authorized_rejects_broken_block(self):
+        with self.assertRaises(mc.MeshError):
+            mc.render_authorized(registry(), "mac", f"{mc.BEGIN}\nssh-rsa AAAA x\n")
+
+    def test_config_migration(self):
+        old = ("KexAlgorithms ^mlkem768x25519-sha256\n\nInclude ~/.orbstack/ssh/config\n\n\n"
+               "# mesh peer: Windows\nHost win\n    HostName 192.0.2.1\n\n"
+               "Host win-lan\n    HostName 192.0.2.73\n\n# keep me\nHost github.com\n    User git\n\n"
+               "Host old\n    HostName 192.0.2.9\n")
+        new = mc.render_config(old, "~/.ssh/mesh.conf", {"win", "win-lan", "old", "old-lan"})
+        self.assertTrue(new.startswith(f"{mc.BEGIN}\nInclude ~/.ssh/mesh.conf\n{mc.END}\n\nKexAlgorithms"))
+        for gone in ("Host win", "mesh peer", "Host old", "192.0.2."):
+            self.assertNotIn(gone, new)
+        self.assertIn("# keep me\nHost github.com\n    User git\n", new)
+        self.assertEqual(mc.render_config(new, "~/.ssh/mesh.conf", {"win"}), new)
+
+    def test_config_refuses_mixed_host_line(self):
+        with self.assertRaises(mc.MeshError):
+            mc.render_config("Host win other\n  User x\n", "i", {"win"})
+
+    def test_crlf_is_kept(self):
+        new = mc.render_config("Host a\r\n  User x\r\n", "i", set())
+        self.assertNotIn("\n", new.replace("\r\n", ""))
+
+    def test_strip_known_hosts(self):
+        old = (f"github.com {KEYS['ed25519']}\nmesh-win,192.0.2.73 {KEYS['win_host']}\n"
+               f"@revoked mesh-old {KEYS['old_user']}\n")
+        new = mc.strip_known_hosts(old, {"mesh-win", "mesh-old"})
+        self.assertEqual(new, f"github.com {KEYS['ed25519']}\n")
+
+
+class Apply(unittest.TestCase):
+    def test_apply_end_to_end_and_idempotent(self):
+        reg = registry()
+        d = ssh_dir(config="Host win\n    HostName 192.0.2.1\n", authorized=KEYS["win_user"] + "\n",
+                    known_hosts=f"mesh-win {KEYS['win_host']}\n")
+        ak = d / "authorized_keys"
+        self.assertTrue(quiet(mc.apply, reg, "mac", d, ak, yes=True, verbose=False, now="T"))
+        self.assertTrue((d / "archive" / "config.T").exists())
+        self.assertEqual(json.loads((d / "mesh-state.json").read_text())["applied_revision"], 5)
+        self.assertEqual(mc.plan(reg, "mac", d, ak), {})
+        self.assertFalse(quiet(mc.apply, reg, "mac", d, ak, yes=True, verbose=False))
+        out = subprocess.run(["ssh", "-G", "-F", str(d / "config"), "win-lan"], capture_output=True, text=True)
+        self.assertIn("hostkeyalias mesh-win", out.stdout)
+        self.assertIn("userknownhostsfile", out.stdout)
+
+    def test_refuses_older_revision(self):
+        reg = registry()
+        d = ssh_dir()
+        mc.write_state(d, "mac", 9)
+        with self.assertRaises(mc.MeshError):
+            quiet(mc.apply, reg, "mac", d, d / "authorized_keys", yes=True, verbose=False)
+
+    def test_failed_check_restores_files(self):
+        reg = registry()
+        d = ssh_dir(config="Host github.com\n    User git\n")
+        before = (d / "config").read_text()
+        orig = mc.check_written
+        mc.check_written = lambda *a: (_ for _ in ()).throw(mc.MeshError("boom"))
+        try:
+            with self.assertRaises(mc.MeshError), contextlib.redirect_stderr(io.StringIO()):
+                quiet(mc.apply, reg, "mac", d, d / "authorized_keys", yes=True, verbose=False)
+        finally:
+            mc.check_written = orig
+        self.assertEqual((d / "config").read_text(), before)
+        self.assertFalse((d / "mesh.conf").exists())
+        self.assertFalse((d / "mesh-state.json").exists())
+
+    def test_missing_private_key_is_an_error(self):
+        d = ssh_dir()
+        (d / "id_rsa4096_mac_1").unlink()
+        with self.assertRaises(mc.MeshError):
+            mc.plan(registry(), "mac", d, d / "authorized_keys")
+
+
+class Mutate(unittest.TestCase):
+    """修改類指令：登記表讀寫與 git 換成記憶體版本。"""
+
+    def setUp(self):
+        self.store = {"reg": registry()}
+        self.saved = (mc.load_registry, mc.save_registry, mesh.git)
+        mc.load_registry = lambda: copy.deepcopy(self.store["reg"])
+        mc.save_registry = lambda reg: self.store.update(reg=reg)
+        self.git_calls: list[tuple] = []
+        mesh.git = lambda *a, **k: self.git_calls.append(a) or subprocess.CompletedProcess(a, 0, b"", b"")
+
+    def tearDown(self):
+        mc.load_registry, mc.save_registry, mesh.git = self.saved
+
+    def run_cli(self, *argv: str) -> int:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return mesh.main(["--self", "mac", *argv, "--yes", "--no-pull"])
+
+    def test_set_bumps_revision_and_commits(self):
+        self.assertEqual(self.run_cli("set", "win", "lan=192.0.2.80", "hardened=2026-12-11"), 0)
+        reg = self.store["reg"]
+        self.assertEqual(reg["revision"], 6)
+        self.assertEqual(reg["machines"]["win"]["addresses"]["lan"], "192.0.2.80")
+        self.assertEqual(reg["machines"]["win"]["hardened"], "2026-12-11")
+        self.assertTrue(any(c[0] == "commit" for c in self.git_calls))
+
+    def test_set_rejects_unknown_field_and_bad_policy(self):
+        self.assertEqual(self.run_cli("set", "win", "status=active"), 1)
+        self.assertEqual(self.run_cli("set", "policy", "allowed_sources=not-a-cidr"), 1)
+        self.assertEqual(self.store["reg"]["revision"], 5)
+
+    def test_revoke_retires_every_key(self):
+        self.assertEqual(self.run_cli("revoke", "win"), 0)
+        win = self.store["reg"]["machines"]["win"]
+        self.assertEqual(win["status"], "revoked")
+        self.assertEqual({k["state"] for kind in mc.MIN_BITS for k in win[kind]}, {"retired"})
+        self.assertIn("@revoked *", mc.render_known_hosts(self.store["reg"], "mac"))
+
+    def test_rotate_host_key(self):
+        pub = WORK / "keys" / "next_host.pub"
+        self.assertEqual(self.run_cli("rotate", "start", "--host", "--pub", str(pub)), 0)
+        keys = self.store["reg"]["machines"]["mac"]["host_keys"]
+        self.assertEqual([k["state"] for k in keys], ["current", "next"])
+        self.assertEqual(self.run_cli("rotate", "start", "--host", "--pub", str(pub)), 1)
+        self.assertEqual(self.run_cli("rotate", "finish", "--host"), 0)
+        keys = self.store["reg"]["machines"]["mac"]["host_keys"]
+        self.assertEqual([k["state"] for k in keys], ["retired", "current"])
+        self.assertEqual(self.store["reg"]["revision"], 7)
+
+    def test_dirty_registry_blocks_changes(self):
+        mesh.git = lambda *a, **k: subprocess.CompletedProcess(a, 0, b" M mesh/mesh.json.age\n", b"")
+        self.assertEqual(self.run_cli("retire", "win"), 1)
+        self.assertEqual(self.store["reg"]["revision"], 5)
+
+
+def main() -> int:
+    if not (shutil.which("ssh") and shutil.which("ssh-keygen")):
+        print("mesh_test: 需要 ssh 與 ssh-keygen", file=sys.stderr)
+        return 2
+    try:
+        for name in ("mac_user", "win_user", "old_user", "next_user"):
+            KEYS[name] = keygen(name, 4096)
+        for name in ("mac_host", "win_host", "old_host", "next_host"):
+            KEYS[name] = keygen(name, 3072)
+        KEYS["rsa2048"] = keygen("rsa2048", 2048)
+        KEYS["ed25519"] = keygen("ed25519", 0, "ed25519")
+        result = unittest.main(exit=False, verbosity=1).result
+        return 0 if result.wasSuccessful() else 1
+    finally:
+        shutil.rmtree(WORK, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

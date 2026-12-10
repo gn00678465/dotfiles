@@ -109,6 +109,9 @@
 .gemini/antigravity-cli
 .gemini/antigravity-cli/settings.json
 .gitconfig
+.local
+.local/bin
+.local/bin/mesh
 .p10k.zsh
 .zprofile
 .zshrc

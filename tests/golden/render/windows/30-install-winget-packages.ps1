@@ -45,6 +45,7 @@ $packages = @(
     'JesseDuffield.lazygit'
     'tree-sitter.tree-sitter-cli'
     'FiloSottile.age'
+    'astral-sh.uv'
     'JanDeDobbeleer.OhMyPosh'
     'BrechtSanders.WinLibs.POSIX.UCRT'
 )

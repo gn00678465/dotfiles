@@ -21,12 +21,23 @@ sourceDir = {{ .chezmoi.sourceDir | quote }}
      加密給 age1pq 收件者，所以要改登記表的機器得有 age 1.3 以上的執行檔。
      私鑰由 .chezmoiscripts/run_before_00-age-identity 從 key.txt.age 還原。 */}}
 {{- $ageRecipient := includeTemplate "age-recipient.txt" . | trim -}}
-{{- if $ageRecipient }}
+
+{{- /* 這台是否加入 SSH mesh。age 私鑰目前只用來解開 mesh 登記表，所以不加入的機器
+     不設定 age、不還原私鑰，也不部署 mesh 啟動器（見 platform.toml 的 meshMember）。
+     config 已有答案就沿用；沒有答案時只在有終端機時問：沒有終端機時 promptBoolOnce
+     會讓整個 init 失敗（實測 chezmoi 2.72），而沙箱與經 ssh 的 init 都沒有終端機，
+     這時維持加入，與這個開關出現前的行為相同。 */ -}}
+{{- $mesh := $p.meshMember -}}
+{{- if and (not (hasKey . "mesh")) stdinIsATTY -}}
+{{-   $mesh = promptBoolOnce . "mesh" "Join the SSH mesh (restore the age identity, install the mesh tool)" true -}}
+{{- end -}}
+{{- if and $ageRecipient $mesh }}
 encryption = "age"
 {{- end }}
 
 [data]
     isWSL = {{ $isWSL }}
+    mesh = {{ $mesh }}
 {{ if $p.isWindows -}}
 {{/* Bypass 只作用在 chezmoi 為自己的腳本開的那個 process，不改機器的原則，也不需要
      系統管理員。信任邊界是這個 source repo，不是 execution policy。
@@ -45,7 +56,7 @@ encryption = "age"
     command = "pwsh"
     args = ["-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]
 {{ end -}}
-{{ if $ageRecipient -}}
+{{ if and $ageRecipient $mesh -}}
 [age]
     identity = "~/.config/chezmoi/key.txt"
     recipient = {{ $ageRecipient | quote }}

@@ -13,6 +13,11 @@ done
 for _os in $WINDOWS_OSES; do
     assert_eq "$_os 的 managed 清單" "$(cat "$GOLDEN/managed-windows.txt")" "$(_managed "$_os")"
 done
+# 不加入 SSH mesh 的機器只少了 mesh 啟動器；Windows 本來就不部署它（用 profile 裡的函式）。
+assert_eq "linux-nomesh 的 managed 清單只少了 mesh 啟動器" \
+    "$(grep -vx '.local/bin/mesh' "$GOLDEN/managed-posix.txt")" "$(_managed linux-nomesh)"
+assert_eq "windows-nomesh 的 managed 清單與加入的機器相同" \
+    "$(cat "$GOLDEN/managed-windows.txt")" "$(_managed windows-nomesh)"
 
 # 上面的 golden 一旦被誰「順手更新」就會失去意義，所以把最關鍵的幾條互斥性
 # 再獨立寫一次。這幾條是使用者真的會看到的後果。
@@ -66,7 +71,10 @@ unset _f
 _files=$(git -C "$REPO" ls-files -co --exclude-standard)
 _secret=$(cd "$REPO" && printf '%s\n' "$_files" | tr '\n' '\0' | xargs -0 grep -lF -- "AGE-SECRET""-KEY-" 2>/dev/null || true)
 assert_blank "repo 裡沒有明文的 age 私鑰（只能有 key.txt.age）" "$_secret"
-# mesh 登記表只能以 chezmoi 加密後的形式（encrypted_*.age）進 repo。
-_plain=$(printf '%s\n' "$_files" | awk -F/ '$NF ~ /mesh.*\.json/ && $NF !~ /^encrypted_.*\.age$/')
+# mesh 登記表只能以 age 密文進 repo。看內容不看檔名：檔名寫對、內容卻是明文，
+# 才是真正會外洩的情況。
+_plain=$(printf '%s\n' "$_files" | awk -F/ '$NF ~ /mesh.*\.json/' | while IFS= read -r _f; do
+    [ "$(head -n 1 "$REPO/$_f")" = "-----BEGIN AGE ENCRYPTED FILE-----" ] || printf '%s\n' "$_f"
+done)
 assert_blank "mesh 登記表沒有以明文進 repo" "$_plain"
-unset _files _secret _plain
+unset _files _secret _plain _f

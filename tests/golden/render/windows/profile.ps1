@@ -51,3 +51,12 @@ if (Get-Module -ListAvailable -Name PSFzf) {
 if (Get-Command mise -ErrorAction SilentlyContinue) {
     (mise activate pwsh) -join "`n" | Invoke-Expression
 }
+
+# ---- mesh ---------------------------------------------------------------
+# SSH mesh 工具與登記表都在 chezmoi 原始碼的 mesh/ 底下，不部署到 $HOME；
+# 這個函式對應 POSIX 的 ~/.local/bin/mesh。見 docs/mesh-registry.md。
+function mesh {
+    $src = chezmoi source-path
+    if ($LASTEXITCODE -ne 0) { return }
+    uv run --quiet --script (Join-Path $src 'mesh/mesh.py') @args
+}

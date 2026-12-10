@@ -9,7 +9,7 @@
 set -eu
 
 {{ template "pacman-install.sh" . }}
-for pkg in mise fzf git-lfs ripgrep fd lazygit tree-sitter-cli age neovim; do
+for pkg in mise fzf git-lfs ripgrep fd lazygit tree-sitter-cli age uv neovim; do
     pacman_install_missing "$pkg"
 done
 {{ end -}}

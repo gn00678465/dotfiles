@@ -9,8 +9,16 @@ docs/
 tests/
 # passphrase-encrypted age identity; run_before_00-age-identity reads it from the source
 key.txt.age
+# SSH mesh registry (age-encrypted); the mesh tool reads it from the source, never from $HOME
+mesh/
+{{ if not $p.meshMember }}
+# 不加入 SSH mesh 的機器不部署 mesh 啟動器（Windows 對應的是 pwsh profile 裡的 mesh 函式）。
+.local/bin/mesh
+{{ end }}
 
 {{ if $p.isWindows }}
+# dot_local/ 只有 mesh 的 POSIX 啟動器；Windows 用 pwsh profile 裡的 mesh 函式。
+.local
 # zsh 那一套在 Windows 上沒有對應物。Windows 讀的是 AppData\ 底下的 nvim/uv 路徑，
 # ~/.config 底下那兩份是 POSIX 專用的。
 .zshrc

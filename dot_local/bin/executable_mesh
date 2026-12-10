@@ -1,0 +1,5 @@
+#!/bin/sh
+# mesh 工具與登記表都在 chezmoi 原始碼的 mesh/ 底下，不部署到 $HOME；
+# 這個啟動器只負責找到原始碼，再交給 uv 執行。見 docs/mesh-registry.md。
+src=$(chezmoi source-path) || exit
+exec uv run --quiet --script "$src/mesh/mesh.py" "$@"

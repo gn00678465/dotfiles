@@ -63,6 +63,10 @@ agent's temporary cwd from `evals/fixtures/`, and the case directory is only
 reachable through `$0` inside `scaffold.sh`. `allowed_tools` cannot list Bash,
 so the operator grant on the command line is what lets the agent run the script.
 
+Run `tests/mesh_test.py` after changes to `mesh/`. It generates throwaway
+keys with `ssh-keygen` and never reads the real `~/.ssh` or the registry.
+Same exit codes as above.
+
 ## Platform selection
 
 Use `.chezmoitemplates/platform.toml` as the only source of OS and
@@ -102,7 +106,8 @@ cc-statusline version.
 ## Encryption (age)
 
 `.chezmoi.toml.tmpl` sets `encryption = "age"` and the `[age]` table only
-when `.chezmoitemplates/age-recipient.txt` is non-empty. The recipient must be
+when `.chezmoitemplates/age-recipient.txt` is non-empty and the machine is in
+the SSH mesh (see below). The recipient must be
 an `age1pq1` key (ML-KEM-768 + X25519): the repository is public, and its
 ciphertext must resist future quantum attacks. Do not add classic `age1` or
 SSH recipients; age refuses to mix them with `age1pq1` recipients anyway.
@@ -113,8 +118,36 @@ later; it is in all three package lists. Decryption alone needs no binary.
 Never commit the plaintext identity. Only `key.txt.age` belongs in the repo,
 and `.chezmoiignore` keeps it out of `$HOME`.
 `tests/cases/L3` fails when any file that `git add -A` would take holds a
-plaintext age secret key, or when a `mesh*.json` is not an `encrypted_*.age`
-source file.
+plaintext age secret key, or when a file named like `mesh*.json*` does not
+start with the age armor header.
+
+## SSH mesh registry
+
+`mesh/mesh.json.age` is the encrypted registry of SSH mesh machines: users,
+addresses, user and host public keys, and the shared SSH policy. Its schema
+and edit rules are in `docs/mesh-registry.md`. It stays in the source tree:
+`.chezmoiignore` excludes `mesh/`, so apply never decrypts it and a new
+machine without the identity can still apply. Read it with
+`chezmoi decrypt`. Do not edit it by hand, and never write its plaintext
+into the working tree.
+
+The `mesh` tool is `mesh/mesh.py` (commands) and `mesh/meshcore.py`
+(registry, rendering, apply): standard library only, run through
+`uv run --script`. It stays in the source tree with the registry. The
+POSIX launcher `dot_local/bin/executable_mesh` and the `mesh` function in
+the pwsh profile find it with `chezmoi source-path`; `.chezmoiignore` drops
+`.local` on Windows. `uv` is in all three package lists for this reason.
+
+Mesh membership is per machine: `data.mesh` in the chezmoi config, read
+through `$p.meshMember` from `platform.toml`. A config without the key
+counts as a member, which keeps machines set up before the switch unchanged.
+`.chezmoi.toml.tmpl` asks once with `promptBoolOnce`, and only when stdin is
+a terminal: without one, chezmoi v2.72.0 fails the whole init at the prompt.
+A non-member gets no `encryption`/`[age]` config, no identity restore, and
+no launcher or pwsh `mesh` function; `uv` and `age` still install. Gate any
+new mesh-only target on `$p.meshMember`. `tests/fixtures/os-*-nomesh.toml`
+cover the non-member side. Render `.chezmoi.toml.tmpl` in tests with
+`render_config`: `promptBoolOnce` exists only under `--init`.
 
 ## Install scripts (`.chezmoiscripts/`)
 
