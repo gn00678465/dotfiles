@@ -59,3 +59,14 @@ for _f in dot_codex/modify_private_config.toml \
         "$(git -C "$REPO" check-attr eol -- "$_f" | sed 's/.*: //')"
 done
 unset _f
+
+# ---------- 公開 repo 不得帶出明文機密 ----------
+# 掃的是 `git add -A` 會收進去的全部檔案（已追蹤 + 未被忽略的新檔），不只受管目標：
+# 私鑰外洩的路徑是「順手 commit」，不是 chezmoi。標記字串拆開組合，這支檔案才不會命中自己。
+_files=$(git -C "$REPO" ls-files -co --exclude-standard)
+_secret=$(cd "$REPO" && printf '%s\n' "$_files" | tr '\n' '\0' | xargs -0 grep -lF -- "AGE-SECRET""-KEY-" 2>/dev/null || true)
+assert_blank "repo 裡沒有明文的 age 私鑰（只能有 key.txt.age）" "$_secret"
+# mesh 登記表只能以 chezmoi 加密後的形式（encrypted_*.age）進 repo。
+_plain=$(printf '%s\n' "$_files" | awk -F/ '$NF ~ /mesh.*\.json/ && $NF !~ /^encrypted_.*\.age$/')
+assert_blank "mesh 登記表沒有以明文進 repo" "$_plain"
+unset _files _secret _plain

@@ -99,6 +99,23 @@ Use `.chezmoitemplates/versions.toml` for values shared by POSIX and Windows
 scripts: the neovim version, LazyVim starter URL, marker filename, and
 cc-statusline version.
 
+## Encryption (age)
+
+`.chezmoi.toml.tmpl` sets `encryption = "age"` and the `[age]` table only
+when `.chezmoitemplates/age-recipient.txt` is non-empty. The recipient must be
+an `age1pq1` key (ML-KEM-768 + X25519): the repository is public, and its
+ciphertext must resist future quantum attacks. Do not add classic `age1` or
+SSH recipients; age refuses to mix them with `age1pq1` recipients anyway.
+Do not set `useBuiltinAge = true`. Chezmoi v2.72.0's builtin age decrypts
+post-quantum files but rejects `age1pq1` recipients when encrypting. To add or
+change an encrypted file, use a machine with the `age` binary, version 1.3 or
+later; it is in all three package lists. Decryption alone needs no binary.
+Never commit the plaintext identity. Only `key.txt.age` belongs in the repo,
+and `.chezmoiignore` keeps it out of `$HOME`.
+`tests/cases/L3` fails when any file that `git add -A` would take holds a
+plaintext age secret key, or when a `mesh*.json` is not an `encrypted_*.age`
+source file.
+
 ## Install scripts (`.chezmoiscripts/`)
 
 Wrap each complete script in a platform guard. On other platforms, render
@@ -120,6 +137,16 @@ See `docs/research/windows-native-support.md`, section 1.6.
 
 Keep the POSIX and Windows scripts consistent:
 
+- `00-age-identity`: Restore `~/.config/chezmoi/key.txt`, the age identity
+  for `encrypted_` files, from `key.txt.age` in the source root. That file is
+  the identity encrypted with a passphrase (scrypt); the passphrase is kept
+  outside the repo. The script runs only when the identity is missing, through
+  `chezmoi age decrypt --passphrase`, so it needs no `age` binary and can
+  precede the package scripts. Without a terminal it warns and exits 0; the
+  encrypted files then fail with an error that names the missing identity.
+  Keep `run_before_` on both platforms, so a skipped restore is retried. A
+  targeted `chezmoi apply <target>` does not run scripts; restore with a full
+  apply. The Windows script removes inherited ACL entries from the identity.
 - `05-wsl-user-runtime-dir`: Guard with `.isWSL`. Run
   `loginctl enable-linger` once so logind creates `/run/user/<uid>` at boot.
   WSL exports `XDG_RUNTIME_DIR` but does not create the directory through PAM.
