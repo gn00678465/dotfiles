@@ -165,6 +165,7 @@ Windows 上的限制：
 | `mesh revoke <代號>` | 緊急撤銷：狀態改為 `revoked`，所有金鑰改為 `retired`，其 host key 在每台機器上被標成 `@revoked`。 |
 | `mesh set <代號> <欄位>=<值>…` | 修改 `user`、`authorized_keys_file`、`hardened`、`addresses` 的欄位。值寫 `none` 代表 `null`。 |
 | `mesh set policy <清單欄位>=<a,b,…>` | 修改 `policy` 的清單欄位。 |
+| `mesh harden` | 只支援 macOS 與 Arch。把 `mesh sshd-config` 的內容裝成 `/etc/ssh/sshd_config.d/10-mesh-hardening.conf`，然後把本機的 `hardened` 設為今天。檔案已是最新、而且 `hardened` 已有日期時不做任何事。 |
 
 每個修改指令都依同樣的流程執行：
 
@@ -174,5 +175,38 @@ Windows 上的限制：
 4. 列出差異（不含公鑰本身），等待確認（`--yes` 可以略過）。
 5. 加密，確認解密後內容相同，再寫回並 commit。
 
-工具不會自動 push。push 之後，其他機器要先 `git pull`，再執行 `mesh apply`。
+`mesh harden` 在寫入登記表之前，先做這些事，全部用 `sudo`，密碼在終端機輸入：
+
+1. 原檔存在時，先備份到 `~/.ssh/archive/10-mesh-hardening.conf.<時間>`。
+2. 安裝新檔，執行 `sshd -t`。
+3. 用 `sshd -T` 比對生效值：只接受 publickey、`policy` 的三組演算法、`AllowUsers` 與 host key。檔名以 `10-` 開頭，排在系統的 `99-archlinux.conf`、`100-macos.conf` 之前，因為 sshd 對同一個設定只採用第一次讀到的值；`sshd -T` 是最後的確認。
+4. 第 2、3 步任一失敗，就還原成原檔（原本沒有就刪除），不重新載入。
+5. Arch 執行 `systemctl reload sshd`。macOS 的 sshd 由 launchd 依連線啟動，新連線就會讀新設定。
+
+Mac 在這個指令出現前就強化了，用的檔名是 `99-hardening.conf`。
+
+### 發布
+
+`main` 有分支保護規則，只接受 PR，直接 push 會被拒絕。修改指令只會 commit 到本機的 `main`，發布用 `mesh publish [--yes] [--no-apply]`：
+
+1. chezmoi 原始碼必須在 `main`，而且登記表沒有未提交的變更。先執行 `git pull --ff-only`。
+2. 本機有 `origin/main` 沒有的 commit 時，確認這些 commit 只改了 `mesh/mesh.json.age`，然後推到 `mesh/rev-<revision>`、用 `gh` 開 PR、以 merge commit 合併、刪除分支，再 `git pull`。沒有待發布的 commit 就跳過這一步，所以 publish 可以重跑。
+3. 套用本機，再依序 ssh 到每台 `active` 的 peer，執行 `git pull --ff-only` 與 `mesh apply --yes`。Tailscale 別名連不上時改用 `-lan` 別名。
+4. 每台都套用成功後，執行 `mesh verify`。
+
+需要 `gh`，並且已經 `gh auth login`。`--no-apply` 只做第 1、2 步。
+
+在 Windows 的 `ssh` 工作階段裡執行時，第 3 步之後的步驟會跳過，因為往外的 ssh 會卡住。遠端的 Windows 不受影響：ssh 進 Windows 的工作階段已提權，可以寫 `administrators_authorized_keys`。
+
+### 新機器加入
+
+在新機器上：
+
+1. `chezmoi init` 時回答加入 mesh，讓它還原 age 私鑰並部署 `mesh`。
+2. Tailnet Lock 開著時，在受信任的節點上執行 `tailscale lock sign <nodekey>`。被擋住的節點與它的 nodekey 列在 `tailscale lock status` 裡。
+3. `mesh join <代號> --lan <位址或 none>`。
+4. `mesh harden`。
+5. `mesh publish`。PR 合併後，新機器套用自己，但其他機器的授權檔裡還沒有它的公鑰，所以從新機器連出去的套用會失敗。
+
+接著在任一台已加入的機器上執行 `mesh publish`。這時沒有待發布的 commit，它會直接套用自己和其他每台機器，最後驗證。
 

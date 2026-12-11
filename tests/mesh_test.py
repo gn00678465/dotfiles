@@ -292,6 +292,182 @@ class Mutate(unittest.TestCase):
         self.assertEqual(self.store["reg"]["revision"], 5)
 
 
+
+def fake_dump(conf: str) -> str:
+    """把 drop-in 轉成 sshd -T 的格式（OpenSSH 10.6 實測）：AllowUsers 每個樣式一行。"""
+    out = []
+    for line in conf.splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        key, _, value = line.partition(" ")
+        values = value.split() if key == "AllowUsers" else [value]
+        out += [f"{key} {v}" for v in values]
+    return "\n".join(out) + "\n"
+
+
+class Harden(Mutate):
+    """harden：sudo 換成在暫存目錄操作 drop-in 的假版本。"""
+
+    def setUp(self):
+        super().setUp()
+        self.dir = Path(tempfile.mkdtemp(dir=WORK))
+        self.saved_h = (mesh.DROPIN, mesh.SSH_DIR, mesh.sudo, mesh.sshd_binary, mc.local_os)
+        mesh.DROPIN = self.dir / "10-mesh-hardening.conf"
+        mesh.SSH_DIR = self.dir / "ssh"
+        mesh.sshd_binary = lambda: "sshd"
+        mc.local_os = lambda: "arch"
+        self.sudo_calls: list[tuple] = []
+        self.sshd_t_rc = 0
+        self.dump_override: str | None = None
+        mesh.sudo = self.fake_sudo
+
+    def tearDown(self):
+        mesh.DROPIN, mesh.SSH_DIR, mesh.sudo, mesh.sshd_binary, mc.local_os = self.saved_h
+        super().tearDown()
+
+    def fake_sudo(self, *cmd, check=True):
+        self.sudo_calls.append(cmd)
+        out, rc = b"", 0
+        if cmd[0] == "install":
+            shutil.copy(cmd[-2], cmd[-1])
+        elif cmd[0] == "rm":
+            Path(cmd[-1]).unlink(missing_ok=True)
+        elif cmd[:2] == ("sshd", "-t"):
+            rc = self.sshd_t_rc
+        elif cmd[:2] == ("sshd", "-T"):
+            out = (self.dump_override or fake_dump(mesh.DROPIN.read_text())).encode()
+        if check and rc:
+            raise mc.MeshError("sudo failed")
+        return subprocess.CompletedProcess(cmd, rc, out, b"bad config" if rc else b"")
+
+    def test_installs_checks_reloads_and_records(self):
+        self.assertEqual(self.run_cli("harden"), 0)
+        self.assertEqual(mesh.DROPIN.read_text(), mesh.sshd_text(registry(), "arch") + "\n")
+        self.assertIn(("systemctl", "reload", "sshd"), self.sudo_calls)
+        reg = self.store["reg"]
+        self.assertEqual(reg["revision"], 6)
+        self.assertEqual(reg["machines"]["mac"]["hardened"], mesh.dt.date.today().isoformat())
+
+    def test_failed_syntax_check_removes_new_file(self):
+        self.sshd_t_rc = 1
+        self.assertEqual(self.run_cli("harden"), 1)
+        self.assertFalse(mesh.DROPIN.exists())
+        self.assertNotIn(("systemctl", "reload", "sshd"), self.sudo_calls)
+        self.assertEqual(self.store["reg"]["revision"], 5)
+
+    def test_wrong_effective_value_restores_old_file(self):
+        mesh.DROPIN.write_text("PasswordAuthentication no\n")
+        self.dump_override = "passwordauthentication yes\n"
+        self.assertEqual(self.run_cli("harden"), 1)
+        self.assertEqual(mesh.DROPIN.read_text(), "PasswordAuthentication no\n")
+        self.assertTrue(any(p.name.startswith("10-mesh-hardening.conf.") for p in (mesh.SSH_DIR / "archive").iterdir()))
+        self.assertNotIn(("systemctl", "reload", "sshd"), self.sudo_calls)
+        self.assertEqual(self.store["reg"]["revision"], 5)
+
+    def test_up_to_date_and_recorded_changes_nothing(self):
+        text = mesh.sshd_text(registry(), "arch").replace("revision 5", "revision 3")
+        mesh.DROPIN.write_text(text + "\n")
+        self.store["reg"]["machines"]["mac"]["hardened"] = "2026-12-01"
+        self.assertEqual(self.run_cli("harden"), 0)
+        self.assertEqual(self.sudo_calls, [])
+        self.assertEqual(self.store["reg"]["revision"], 5)
+
+    def test_refuses_windows(self):
+        mc.local_os = lambda: "windows"
+        self.assertEqual(self.run_cli("harden"), 1)
+        self.assertEqual(self.sudo_calls, [])
+
+
+class Publish(unittest.TestCase):
+    """publish：git、gh、ssh 與 apply 換成記錄呼叫的假版本。"""
+
+    def setUp(self):
+        self.saved = (mesh.git, mesh.gh, mesh.ssh_run, mesh.cmd_verify, mc.apply, mc.load_registry, mc.local_os)
+        self.reg = registry()
+        mc.load_registry = lambda: copy.deepcopy(self.reg)
+        mc.local_os = lambda: "macos"
+        self.ahead = "c1\nc2\n"
+        self.files = "mesh/mesh.json.age\n"
+        self.branch = "main"
+        self.calls: list[tuple] = []
+        self.ssh_rc: dict[str, int] = {}
+        mesh.git = self.fake_git
+        mesh.gh = lambda *a, **k: self.record("gh", a, rc=1 if a[:2] == ("pr", "view") else 0)
+        mesh.ssh_run = lambda alias, cmd: self.record("ssh", (alias, cmd), rc=self.ssh_rc.get(alias, 0),
+                                                       out="完成".encode())
+        mesh.cmd_verify = lambda args: self.calls.append(("verify",)) or 0
+        mc.apply = lambda *a, **k: self.calls.append(("apply", a[1])) or True
+
+    def tearDown(self):
+        (mesh.git, mesh.gh, mesh.ssh_run, mesh.cmd_verify, mc.apply, mc.load_registry, mc.local_os) = self.saved
+
+    def record(self, tool, args, rc=0, out=b""):
+        self.calls.append((tool, *args))
+        return subprocess.CompletedProcess(args, rc, out, b"")
+
+    def fake_git(self, *a, check=True):
+        out = {"rev-parse": self.branch, "rev-list": self.ahead, "diff": self.files,
+               "log": "chore(mesh): x"}.get(a[0], "")
+        return self.record("git", a, out=out.encode())
+
+    def run_cli(self, *argv: str) -> int:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return mesh.main(["--self", "mac", "publish", "--yes", *argv])
+
+    def test_merges_through_pr_then_applies_everywhere(self):
+        self.assertEqual(self.run_cli(), 0)
+        git = [c[1:] for c in self.calls if c[0] == "git"]
+        self.assertIn(("push", "--quiet", "origin", "c2:refs/heads/mesh/rev-5"), git)
+        self.assertIn(("push", "--quiet", "origin", "--delete", "mesh/rev-5"), git)
+        gh = [c[1:] for c in self.calls if c[0] == "gh"]
+        self.assertEqual(gh[1][:6], ("pr", "create", "--base", "main", "--head", "mesh/rev-5"))
+        self.assertEqual(gh[2], ("pr", "merge", "mesh/rev-5", "--merge", "--match-head-commit", "c2"))
+        order = [c[0] for c in self.calls]
+        self.assertLess(order.index("apply"), order.index("ssh"))
+        self.assertEqual([c[1] for c in self.calls if c[0] == "ssh"], ["win"])
+        self.assertIn("OutputEncoding", [c for c in self.calls if c[0] == "ssh"][0][2])
+        self.assertEqual(order[-1], "verify")
+
+    def test_nothing_to_publish_still_applies(self):
+        self.ahead = ""
+        self.assertEqual(self.run_cli(), 0)
+        self.assertFalse([c for c in self.calls if c[0] == "gh"])
+        self.assertIn(("ssh", "win"), [c[:2] for c in self.calls])
+
+    def test_refuses_commits_outside_registry(self):
+        self.files = "mesh/mesh.json.age\nmesh/mesh.py\n"
+        self.assertEqual(self.run_cli(), 1)
+        self.assertFalse([c for c in self.calls if c[0] in ("gh", "apply", "ssh")])
+        self.assertFalse([c for c in self.calls if c[:2] == ("git", "push")])
+
+    def test_refuses_other_branch(self):
+        self.branch = "feat/x"
+        self.assertEqual(self.run_cli(), 1)
+        self.assertFalse([c for c in self.calls if c[0] in ("gh", "apply", "ssh")])
+
+    def test_unreachable_alias_falls_back_and_failure_is_reported(self):
+        self.ssh_rc = {"win": 255, "win-lan": 255}
+        self.assertEqual(self.run_cli(), 1)
+        self.assertEqual([c[1] for c in self.calls if c[0] == "ssh"], ["win", "win-lan"])
+        self.assertNotIn(("verify",), self.calls)
+
+    def test_windows_ssh_session_skips_fan_out(self):
+        mc.local_os = lambda: "windows"
+        env = dict(mesh.os.environ, SSH_CONNECTION="x")
+        saved = mesh.os.environ
+        mesh.os.environ = env
+        try:
+            self.assertEqual(self.run_cli(), 0)
+        finally:
+            mesh.os.environ = saved
+        self.assertFalse([c for c in self.calls if c[0] == "ssh"])
+
+    def test_posix_remote_command_uses_login_shell(self):
+        cmd = mesh.remote_apply_command("macos")
+        self.assertTrue(cmd.startswith('exec "$SHELL" -lc \''))
+        self.assertNotIn("'", cmd[len('exec "$SHELL" -lc \''):-1])
+
+
 def main() -> int:
     if not (shutil.which("ssh") and shutil.which("ssh-keygen")):
         print("mesh_test: 需要 ssh 與 ssh-keygen", file=sys.stderr)

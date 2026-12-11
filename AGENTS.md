@@ -138,6 +138,13 @@ POSIX launcher `dot_local/bin/executable_mesh` and the `mesh` function in
 the pwsh profile find it with `chezmoi source-path`; `.chezmoiignore` drops
 `.local` on Windows. `uv` is in all three package lists for this reason.
 
+`main` accepts changes only through a PR. Registry commands commit to the
+local `main`; `mesh publish` pushes those commits to `mesh/rev-<N>`, opens
+and merges the PR with `gh`, then applies every active machine over ssh.
+It refuses commits that touch anything besides `mesh/mesh.json.age`.
+`mesh harden` installs the sshd drop-in, checks `sshd -T` against the
+policy, and restores the previous file on any failure.
+
 Mesh membership is per machine: `data.mesh` in the chezmoi config, read
 through `$p.meshMember` from `platform.toml`. A config without the key
 counts as a member, which keeps machines set up before the switch unchanged.
