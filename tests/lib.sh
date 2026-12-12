@@ -120,7 +120,7 @@ assert_ok() { # name command...
 cm() { # os subcommand...
     _os=$1; shift
     # fixture 檔名有兩種：平台矩陣用的 os-<name>.toml，以及不帶 override 的
-    # <name>.toml（native、native-wsl）。兩種都找不到就硬失敗 —— chezmoi 對
+    # <name>.toml（native）。兩種都找不到就硬失敗 —— chezmoi 對
     # 「--config 指向不存在的檔案」不會報錯，會安靜地用預設值算繪，於是一個
     # 打錯的 OS 名稱會變成一個看起來正常、實際上什麼 fixture 都沒套的測試。
     _cfg="$FIXTURES/os-$_os.toml"
