@@ -23,7 +23,7 @@
 
 ## 安裝
 
-### Linux / macOS
+### Linux（Debian 系）/ macOS
 
 安裝腳本要用 curl 下載，而沒有任何腳本會裝它，所以先確認 curl 存在：
 
@@ -43,55 +43,9 @@ sh -c "$(curl -fsLS https://raw.githubusercontent.com/gn00678465/dotfiles/main/i
 | `run_once_before_20-install-homebrew` 裝 Homebrew | `sudo` 密碼（快取通常還在） |
 | `run_after_default-shell` 改登入 shell | **你自己的**密碼（`chsh` 是 setuid，不是 sudo） |
 
-### Windows
+### Arch 家族：omarchy 與純 Arch
 
-前置條件只有 **winget**（Windows 11 內建的「應用程式安裝程式」）。PowerShell 7、Git、chezmoi 都由 `init.ps1` 自己裝。
-
-1. **先開「開發人員模式」**（設定 > 系統 > 開發人員專用）。chezmoi 會在 `~/.claude/skills` 底下建 symlink，一般帳號沒有這個權限，apply 會失敗。`init.ps1` 會先探測並提醒，但不會自己改這個設定。
-2. 執行：
-
-   ```powershell
-   irm https://raw.githubusercontent.com/gn00678465/dotfiles/main/init.ps1 | iex
-   ```
-
-3. 裝完**開一個新的 PowerShell 7 視窗**：profile 是在這次 apply 才寫進去的。
-
-<details>
-<summary>Windows 上的檔案落點</summary>
-
-這些路徑是各工具自己的規定，不是這個 repo 選的：
-
-| | 路徑 |
-|---|---|
-| PowerShell 設定（chezmoi 管的本體） | `~\.config\powershell\profile.ps1` |
-| pwsh 真正載入的 profile | `$PROFILE.CurrentUserAllHosts`，只有一行 loader |
-| Neovim 設定 | `%LOCALAPPDATA%\nvim` |
-| Neovim 資料／狀態 | `%LOCALAPPDATA%\nvim-data` |
-| uv | `%APPDATA%\uv\uv.toml` |
-| mise（全域） | `~\.config\mise\config.toml`（與 POSIX 相同） |
-
-細節與依據見 [`docs/research/windows-native-support.md`](docs/research/windows-native-support.md)。
-
-</details>
-
-### 安裝指定 branch（測試用）
-
-URL 和 `--branch` 要用同一個 branch 名，這樣跑的是該 branch 自己的安裝腳本：
-
-```bash
-sh -c "$(curl -fsLS https://raw.githubusercontent.com/gn00678465/dotfiles/<branch>/init.sh)" -- --branch <branch>
-```
-
-```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/gn00678465/dotfiles/<branch>/init.ps1))) -Branch <branch>
-```
-
-不帶 `--branch` 就是遠端預設 branch（main）。裝完後 `chezmoi update` 會一直追那個 branch；branch 合併刪除後要回 main：`chezmoi cd && git checkout main`。已經裝過的機器重跑安裝腳本不會重新 clone，`--branch` 會被忽略。
-
-<details>
-<summary>Arch 家族：omarchy 與純 Arch</summary>
-
-和其他 Linux 用同一行 `init.sh`。發行版由 `/etc/os-release` 判斷：`ID=arch`，或 `ID_LIKE` 含 `arch`，就走 pacman，不裝 Homebrew。ISO 安裝的 omarchy 是 `ID=omarchy`、`ID_LIKE=arch`；omarchy 的 WSL 映像與純 Arch 是 `ID=arch`。omarchy 與純 Arch 套到的是同一份設定，差別只在 neovim，由執行時的 `pacman -Q omarchy-nvim` 決定，見下方。
+安裝指令和上一節相同，同一行 `init.sh`。發行版由 `/etc/os-release` 判斷：`ID=arch`，或 `ID_LIKE` 含 `arch`，就走 pacman，不裝 Homebrew。ISO 安裝的 omarchy 是 `ID=omarchy`、`ID_LIKE=arch`；omarchy 的 WSL 映像與純 Arch 是 `ID=arch`。omarchy 與純 Arch 套到的是同一份設定，差別只在 neovim，由執行時的 `pacman -Q omarchy-nvim` 決定，見下方。
 
 **安裝時依序會遇到的提示：**
 
@@ -172,7 +126,50 @@ omarchy-default-terminal ghostty
 
 這個 repo 不安裝終端機，也不管理它的設定。換不換都不影響 `chezmoi apply` 的結果，你的終端機設定也不會被覆蓋。
 
+### Windows
+
+前置條件只有 **winget**（Windows 11 內建的「應用程式安裝程式」）。PowerShell 7、Git、chezmoi 都由 `init.ps1` 自己裝。
+
+1. **先開「開發人員模式」**（設定 > 系統 > 開發人員專用）。chezmoi 會在 `~/.claude/skills` 底下建 symlink，一般帳號沒有這個權限，apply 會失敗。`init.ps1` 會先探測並提醒，但不會自己改這個設定。
+2. 執行：
+
+   ```powershell
+   irm https://raw.githubusercontent.com/gn00678465/dotfiles/main/init.ps1 | iex
+   ```
+
+3. 裝完**開一個新的 PowerShell 7 視窗**：profile 是在這次 apply 才寫進去的。
+
+<details>
+<summary>Windows 上的檔案落點</summary>
+
+這些路徑是各工具自己的規定，不是這個 repo 選的：
+
+| | 路徑 |
+|---|---|
+| PowerShell 設定（chezmoi 管的本體） | `~\.config\powershell\profile.ps1` |
+| pwsh 真正載入的 profile | `$PROFILE.CurrentUserAllHosts`，只有一行 loader |
+| Neovim 設定 | `%LOCALAPPDATA%\nvim` |
+| Neovim 資料／狀態 | `%LOCALAPPDATA%\nvim-data` |
+| uv | `%APPDATA%\uv\uv.toml` |
+| mise（全域） | `~\.config\mise\config.toml`（與 POSIX 相同） |
+
+細節與依據見 [`docs/research/windows-native-support.md`](docs/research/windows-native-support.md)。
+
 </details>
+
+### 安裝指定 branch（測試用）
+
+URL 和 `--branch` 要用同一個 branch 名，這樣跑的是該 branch 自己的安裝腳本：
+
+```bash
+sh -c "$(curl -fsLS https://raw.githubusercontent.com/gn00678465/dotfiles/<branch>/init.sh)" -- --branch <branch>
+```
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/gn00678465/dotfiles/<branch>/init.ps1))) -Branch <branch>
+```
+
+不帶 `--branch` 就是遠端預設 branch（main）。裝完後 `chezmoi update` 會一直追那個 branch；branch 合併刪除後要回 main：`chezmoi cd && git checkout main`。已經裝過的機器重跑安裝腳本不會重新 clone，`--branch` 會被忽略。
 
 ---
 
