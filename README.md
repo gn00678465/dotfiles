@@ -91,23 +91,30 @@ sh -c "$(curl -fsLS https://raw.githubusercontent.com/gn00678465/dotfiles/<branc
 <details>
 <summary>Arch 家族：omarchy 與純 Arch</summary>
 
-同一行 `init.sh`。發行版由 `/etc/os-release` 決定：`ID=arch`，或 `ID_LIKE` 含 `arch`（正式安裝的 omarchy 是 `ID=omarchy`、`ID_LIKE=arch`），都走 pacman，不裝 Homebrew：
+和其他 Linux 用同一行 `init.sh`。發行版由 `/etc/os-release` 判斷：`ID=arch`，或 `ID_LIKE` 含 `arch`，就走 pacman，不裝 Homebrew。ISO 安裝的 omarchy 是 `ID=omarchy`、`ID_LIKE=arch`；omarchy 的 WSL 映像與純 Arch 是 `ID=arch`。omarchy 與純 Arch 套到的是同一份設定，差別只在 neovim，由執行時的 `pacman -Q omarchy-nvim` 決定，見下方。
+
+**安裝時依序會遇到的提示：**
 
 | 時機 | 做什麼 | 問什麼 |
 |---|---|---|
-| `run_onchange_before_10-install-packages` | `pacman -S --needed` 裝 `zsh git curl base-devel` | `sudo` 密碼 |
-| `run_onchange_before_30-install-pacman-packages` | 裝 `mise fzf git-lfs ripgrep fd lazygit tree-sitter-cli neovim`（omarchy 出廠大多已裝） | `sudo` 密碼（快取通常還在） |
-| `run_after_default-shell` | 改登入 shell 為 zsh | **你自己的**密碼 |
+| `chezmoi init` | 決定這台是否加入 SSH mesh | 是否加入（只在有終端機時問；沒有終端機時預設加入） |
+| `run_before_00-age-identity` | 加入 mesh 時，從 `key.txt.age` 還原 age 私鑰 | passphrase，最多三次 |
+| `run_onchange_before_05-wsl-user-runtime-dir` | 只在 WSL 且有 systemd 時執行，開啟 `loginctl enable-linger` | `sudo` 密碼 |
+| `run_onchange_before_10-install-packages` | 裝 `zsh git curl base-devel` | `sudo` 密碼 |
+| `run_onchange_before_30-install-pacman-packages` | 裝 `mise fzf git-lfs ripgrep fd lazygit tree-sitter-cli age uv neovim` | `sudo` 密碼（快取通常還在） |
+| `run_after_default-shell` | 把登入 shell 改成 zsh | **你自己的**密碼 |
 
-只用 `pacman -S --needed --noconfirm`，不做 `-Sy` 或 `-Syu`。`-Sy` 之後接 `-S` 會進入 Arch 不支援的部分升級狀態，`-Syu` 則是把整台機器的升級變成套用 dotfiles 的副作用。代價是資料庫過期或從未同步時 `-S` 會失敗，腳本停下來並印出該執行什麼。
+以 root 執行時不經過 `sudo`。已經裝好的套件會先用 `pacman -Q` 跳過，全部都在時不會問密碼。之後的 `run_after_` 腳本用 mise 裝 cc-statusline、apm-go、gitleaks，並執行 `git lfs install`，不會再問問題。
 
-**全新的 Arch 要先更新系統。** 官方 WSL 映像（`wsl --install archlinux`）沒有 pacman 同步資料庫，不先更新就會停在第一支腳本。以 root 執行：
+**只用 `pacman -S --needed --noconfirm`，不做 `-Sy` 或 `-Syu`。** `-Sy` 之後接 `-S` 會進入 Arch 不支援的部分升級狀態；`-Syu` 則會讓套用 dotfiles 順便升級整台機器。代價是資料庫過期或從未同步時，`-S` 會失敗。這時腳本會停下來，印出可能的原因並指向這一節。
+
+**全新的 Arch 要先更新系統。** 官方 WSL 映像（`wsl --install archlinux`）沒有 pacman 同步資料庫，不先更新就會停在第一支安裝腳本。以 root 執行：
 
 ```sh
 pacman -Syu
 ```
 
-若映像連金鑰環都是空的（`-Syu` 報簽章或 keyring 錯誤），先初始化再更新：
+若映像的金鑰環是空的（`-Syu` 報簽章或 keyring 錯誤），先初始化再更新：
 
 ```sh
 pacman-key --init
@@ -115,11 +122,11 @@ pacman-key --populate archlinux
 pacman -Syu
 ```
 
-omarchy 用它自己的 *Update > Omarchy*，不需要手動下 pacman。
+omarchy 用它自己的 *Update > Omarchy* 更新，不需要手動下 pacman。
 
-更新完重跑同一行 `init.sh` 或 `chezmoi apply` 即可。套件腳本是 `run_onchange_`：失敗不會被記成完成，下次 apply 會自動重試；成功之後除非清單改變才會再跑，而且 `pacman -Q` 會跳過已安裝的套件。
+更新完重跑同一行 `init.sh` 或 `chezmoi apply`。套件腳本是 `run_onchange_`：失敗不會被記成完成，下次 apply 會再試；成功之後只有清單改變才會再跑。
 
-WSL 映像預設只有 root。以 root 執行 `init.sh` 可以直接安裝，腳本不需要 sudo。要改用一般使用者時，先以 root 建好使用者與 sudo，再以該使用者執行 `init.sh`：
+WSL 映像預設只有 root。以 root 執行 `init.sh` 可以直接安裝。要改用一般使用者，先以 root 建好使用者與 sudo，再以該使用者執行 `init.sh`：
 
 ```sh
 pacman -S --needed sudo
@@ -130,24 +137,40 @@ printf '[user]\ndefault=%s\n' <name> >> /etc/wsl.conf
 # 在 Windows 執行 wsl --shutdown，重開後就是 <name>
 ```
 
-純 Arch 沒有 `omarchy-nvim`，`50-neovim` 會把既有的 `~/.config/nvim` 等目錄搬到 `.bak`，再 clone LazyVim starter，與 Debian 相同。
+**neovim。** 兩邊都是 pacman 的 `neovim`，不套用 `versions.toml` 的版本，也不跑 neovim 更新檢查。
 
-在 omarchy 上要知道的三件事：
+- omarchy（有 `omarchy-nvim`）：`~/.config/nvim` 沿用 omarchy 出廠的 LazyVim 設定，這個 repo 只把 `lua/plugins/completion.lua` 疊上去，不備份、不搬動原有目錄。
+- 純 Arch（沒有 `omarchy-nvim`）：`50-neovim` 把既有的 `~/.config/nvim` 等目錄搬到 `.bak`，再 clone LazyVim starter，與 Debian 相同。
 
-- neovim 是 pacman 套件，`~/.config/nvim` 沿用 omarchy 出廠的 `omarchy-nvim` 設定，這個 repo 只把 `lua/plugins/completion.lua` 疊上去；不會備份或搬動它。
-- `~/.zshrc` 與 `~/.zprofile` 會載入 omarchy 的 `env-bootstrap`，所以 `OMARCHY_PATH` 與 `omarchy-*` 指令在 zsh 裡照常可用；omarchy 的 bash 專用 `rc` 不載入。
-- `~/.config/git/config` 由這個 repo 全檔接管，omarchy 安裝時寫入的 alias 與 `init.defaultbranch=master` 會被取代。`omarchy reinstall configs` 不會碰這個檔案。
+**zsh。** `~/.zshrc` 與 `~/.zprofile` 不執行 `brew shellenv`，改為載入 omarchy 的 `env-bootstrap`，所以 `OMARCHY_PATH` 與 `omarchy-*` 指令在 zsh 和 ssh 登入裡照常可用。omarchy 只能在 bash 用的 `rc` 不載入。純 Arch 沒有這個檔案，這兩行不做任何事。
 
-**終端機（選配）。** omarchy 4 預設 foot，官方同時支援 Alacritty、Ghostty 與 Kitty：四種都有出廠設定（`~/.config/<name>`），主題切換也涵蓋它們。想要 GPU 加速與內建的字型與連字處理，Ghostty 是合理選擇；foot 較輕，而且是預設值。換裝用 omarchy 自己的機制，以一般使用者執行：
+**git。** `~/.config/git/config` 由這個 repo 全檔接管。omarchy 安裝時寫入的 alias 與 `init.defaultbranch=master` 會被取代；`omarchy reinstall configs` 不會碰這個檔案。
+
+**加入 SSH mesh。** 步驟和其他平台相同（見 [SSH mesh](#ssh-mesh)），Arch 上另外要注意兩件事：
+
+- 這個 repo 不安裝 openssh。`mesh harden` 需要 sshd 已經裝好，並由 systemd 管理，因為它用 `systemctl reload sshd` 重新載入。沒有 sshd 的話先執行：
+
+  ```sh
+  sudo pacman -S --needed openssh
+  sudo systemctl enable --now sshd
+  ```
+
+- omarchy 出廠就開著 ufw。mesh 工具不會修改防火牆。Tailscale 位址連得上，但區網別名（`<代號>-lan`）要自己放行 22/tcp：
+
+  ```sh
+  sudo ufw allow from <區網網段> to any port 22 proto tcp
+  ```
+
+**終端機（選配）。** omarchy 4 預設用 foot，官方同時支援 Alacritty、Ghostty 與 Kitty。四種都有出廠設定（`~/.config/<name>`），切換主題時也會一起套用。想要 GPU 加速和內建的字型、連字處理，可以選 Ghostty；foot 比較輕，也是預設值。要更換時用 omarchy 自己的機制，以一般使用者執行：
 
 ```sh
 sudo pacman -S ghostty
 omarchy-default-terminal ghostty
 ```
 
-`ghostty` 在官方 `extra` 倉庫，不是 AUR。也可以走選單：*Install > Package* 安裝，*Setup > Default > Terminal* 切換；選單只列出已安裝的終端機。切換改的是 `xdg-terminal-exec` 的預設項目，omarchy 的視窗規則與主題會跟著套用。
+`ghostty` 在官方 `extra` 套件庫，不是 AUR。也可以從選單操作：*Install > Package* 安裝，*Setup > Default > Terminal* 切換；選單只列出已安裝的終端機。切換改的是 `xdg-terminal-exec` 的預設項目，omarchy 的視窗規則與主題會跟著套用。
 
-這個 repo 不安裝終端機，也不管它的設定。換或不換都不影響 `chezmoi apply` 的結果，你的終端機設定也不會被這個 repo 覆蓋。
+這個 repo 不安裝終端機，也不管理它的設定。換不換都不影響 `chezmoi apply` 的結果，你的終端機設定也不會被覆蓋。
 
 </details>
 
