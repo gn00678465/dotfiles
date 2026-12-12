@@ -164,10 +164,10 @@ def validate_key(kind: str, k: dict, seen: dict[str, str], mid: str) -> list[str
 
 
 def run(cmd: list[str], *, data: bytes | None = None, check: bool = True,
-        timeout: int = RUN_TIMEOUT) -> subprocess.CompletedProcess:
+        timeout: int = RUN_TIMEOUT, cwd: Path | None = None) -> subprocess.CompletedProcess:
     try:
         # 沒有 data 時 stdin 不繼承：在 ssh 工作階段裡，Windows 的 ssh.exe 會等這個 stdin 而卡住。
-        r = subprocess.run(cmd, input=data, capture_output=True, timeout=timeout,
+        r = subprocess.run(cmd, input=data, capture_output=True, timeout=timeout, cwd=cwd,
                            stdin=None if data is not None else subprocess.DEVNULL)
     except FileNotFoundError as e:
         raise MeshError(f"找不到指令 {cmd[0]}") from e
