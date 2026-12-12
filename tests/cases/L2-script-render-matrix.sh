@@ -152,7 +152,7 @@ unset _posix_nvim _win_nvim _pin_posix _pin_win _marker_posix _marker_win _start
 # bucket，重裝等於手動刪 state（實測）。
 for _s in run_before_50-neovim.sh.tmpl run_before_50-neovim.ps1.tmpl; do
     if [ -f "$REPO/.chezmoiscripts/$_s" ]; then _pass "50-neovim 是 run_ 不是 run_onchange_：$_s"
-    else _fail "50-neovim 是 run_ 不是 run_onchange_：$_s" "找不到 $_s（改回 run_onchange_ 會讓刪掉的 neovim 不再裝回）"; fi
+    else _fail "50-neovim 是 run_ 不是 run_onchange_：$_s" "找不到 ${_s}（改回 run_onchange_ 會讓刪掉的 neovim 不再裝回）"; fi
 done
 unset _s
 

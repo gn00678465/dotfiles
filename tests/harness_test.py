@@ -2,7 +2,7 @@
 """Regression tests for the test harness itself.
 
 A defect in the runner is invisible in exactly the way that matters: the run
-stays green. The two properties asserted below were each a real fail-open,
+stays green. The properties asserted below were each a real fail-open,
 reproduced before being fixed:
 
   * `tests/run.sh` counted `ok N # SKIP` as a contribution, so a layer that
@@ -10,6 +10,11 @@ reproduced before being fixed:
     to catch a layer that contributes nothing.
   * `tests/fixtures/os-*.toml` pinned the distro but not `ID_LIKE`, so the host
     leaked into the seam that exists to keep it out.
+  * macOS `/bin/sh` (bash 3.2) hands the EXIT trap `$?` = 0 when `set -u`
+    aborts on an unset variable, so a layer that died mid-run left
+    `tests/run.sh` exiting 0 with the later layers never run. A `$name`
+    followed directly by a non-ASCII character is such an abort under a UTF-8
+    locale: bash 3.2 reads the bytes as part of the name.
 
 Each case is paired with a mutant of the script under test: the mutant removes
 the fix and must go green on the same input. A regression test nobody has seen
@@ -22,6 +27,7 @@ Usage: tests/harness_test.py
 
 from __future__ import annotations
 
+import re
 import shutil
 import subprocess
 import sys
@@ -84,6 +90,7 @@ SYNTHETIC_CASES = {
     "L4-declared.sh": 'skip "合成：宣告過環境前提的層" "沒有 WSL interop"\n',
     "L5-undeclared.sh": 'skip "合成：沒有宣告過環境前提的層" "隨便一個理由"\n',
     "L6-silent.sh": "return 0\n",
+    "L9-aborts.sh": 'assert_eq "合成：中止前的斷言" a a\necho "$_harness_unset"\n',
 }
 
 
@@ -135,6 +142,49 @@ def test_runner_counts(tmp: Path) -> None:
           r.returncode == 0 and "全部是 SKIP" not in r.stdout
           and "沒有量測任何東西）: 無" in r.stdout,
           f"rc={r.returncode} out={r.stdout!r}")
+
+
+# ------------------------------------------------------------- runner abort
+
+def test_runner_abort(tmp: Path) -> None:
+    text = RUNNER.read_text(encoding="utf-8")
+    tree = runner_tree(tmp, "abort-real", text)
+    r = sh_run(["sh", str(tree / "run.sh"), "L9"], tree)
+    check("runner：某一層中途中止 → 退出碼 2，不是綠",
+          r.returncode == 2 and "結尾之前中止" in r.stderr,
+          f"rc={r.returncode} err={r.stderr!r}")
+
+    # 控制項：拿掉「有沒有走到結尾」的判斷，只剩 trap 看到的 $?。只有會把它
+    # 弄成 0 的 sh（macOS 的 bash 3.2）才會因此變綠；其他 sh 這個控制項不適用。
+    mutant = runner_tree(tmp, "abort-mutant",
+                         swap(text, '_rc=2; fi; exit $_rc', 'fi; exit $_rc'))
+    r = sh_run(["sh", str(mutant / "run.sh"), "L9"], mutant)
+    if r.returncode == 0:
+        check("控制項：沒有結尾判斷時，中止的層以 0 結束", True)
+    else:
+        print(f"# 控制項不適用：這個 sh 在中止時保留了退出碼（rc={r.returncode}）")
+
+
+# ---------------------------------------------- $name before a non-ASCII char
+
+UNBRACED = re.compile(r"(?<!\\)\$[A-Za-z_][A-Za-z0-9_]*(?=[^\x00-\x7f])")
+
+
+def unbraced_lines(text: str) -> list[str]:
+    return [line.strip() for line in text.splitlines()
+            if not line.lstrip().startswith("#") and UNBRACED.search(line)]
+
+
+def test_unbraced_vars() -> None:
+    hits = [f"{f.relative_to(ROOT)}: {line}"
+            for f in sorted((ROOT / "tests").rglob("*.sh"))
+            for line in unbraced_lines(f.read_text(encoding="utf-8"))]
+    check("tests/ 的 sh 沒有緊接非 ASCII 字元的 $name（要寫成 ${name}）",
+          not hits, "\n".join(hits))
+    check("控制項：檢查抓得到 \"$_t（arch）\"",
+          bool(unbraced_lines('echo "$_t（arch）"\n')))
+    check("控制項：檢查放過 ${_t}（arch）與跳脫的 \\$x（",
+          not unbraced_lines('echo "${_t}（arch）" "\\$x（"\n'))
 
 
 # ------------------------------------------------------------- fixture seam
@@ -219,6 +269,8 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="harness-test-") as tmp_s:
         tmp = Path(tmp_s)
         test_runner_counts(tmp)
+        test_runner_abort(tmp)
+        test_unbraced_vars()
         test_fixture_seam(tmp)
 
     print(f"\n{PASSES} checks hold, {FAILURES} failed")
