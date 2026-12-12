@@ -31,7 +31,11 @@ if ((Get-Command oh-my-posh -ErrorAction SilentlyContinue) -and (Test-Path -Lite
 # PSReadLine 是 pwsh 7 內建的，一個模組同時涵蓋 zsh 那邊的兩個外掛：
 #   InlineView 的歷史預測 = zsh-autosuggestions
 #   內建的語法著色         = zsh-syntax-highlighting
-Set-PSReadLineOption -PredictionSource History -PredictionViewStyle InlineView
+# 輸出被重新導向時（ssh 不配 tty 跑指令、hc exec），-PredictionSource 會丟錯，
+# 每個遠端指令都多一段紅字；預測只在互動時有用，所以只在那時開。
+if (-not [Console]::IsOutputRedirected) {
+    Set-PSReadLineOption -PredictionSource History -PredictionViewStyle InlineView
+}
 Set-PSReadLineOption -HistoryNoDuplicates -HistorySearchCursorMovesToEnd
 Set-PSReadLineKeyHandler -Key UpArrow   -Function HistorySearchBackward
 Set-PSReadLineKeyHandler -Key DownArrow -Function HistorySearchForward
