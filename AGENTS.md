@@ -134,9 +134,11 @@ into the working tree.
 The `mesh` tool is `mesh/mesh.py` (commands) and `mesh/meshcore.py`
 (registry, rendering, apply): standard library only, run through
 `uv run --script`. It stays in the source tree with the registry. The
-POSIX launcher `dot_local/bin/executable_mesh` and the `mesh` function in
+POSIX launcher `private_dot_local/bin/executable_mesh` and the `mesh` function in
 the pwsh profile find it with `chezmoi source-path`; `.chezmoiignore` drops
 `.local` on Windows. `uv` is in all three package lists for this reason.
+Keep the `private_` prefix: macOS creates `~/.local` as 0700, and
+`dot_local` would make apply widen it to 0755.
 
 `main` accepts changes only through a PR. Registry commands commit to the
 local `main`; `mesh publish` pushes those commits to `mesh/rev-<N>`, opens

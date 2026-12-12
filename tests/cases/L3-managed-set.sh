@@ -45,6 +45,12 @@ for _os in $ALL_OSES; do
     assert_not_contains "$_os 不得把 assets/ 裝進 \$HOME" "$_m" "assets"
 done
 
+# macOS 建立的 ~/.local 是 0700；來源若是 dot_local，apply 會把它放寬成 0755。
+for _os in $POSIX_OSES; do
+    assert_contains "$_os 的 ~/.local 目標權限是 0700" \
+        "$(cm "$_os" dump --format json "$TMP/dest-$_os/.local")" '"perm": 448'
+done
+
 unset _os _t _win _lin _m
 
 # ---------- .gitattributes：強制 LF checkout----------
