@@ -270,6 +270,8 @@ assert_contains "profile 讀的主題檔名與 external 裝的那一個一致" "
 assert_contains "profile 有初始化 oh-my-posh" "$_profile" 'oh-my-posh init pwsh'
 assert_contains "profile 有開啟 PSReadLine 的歷史預測（對應 zsh-autosuggestions）" \
     "$_profile" 'PredictionSource History'
+assert_contains "profile 只在輸出未重新導向時開預測（否則 ssh 遠端指令每次都印錯誤）" \
+    "$_profile" 'if (-not [Console]::IsOutputRedirected) {'
 assert_contains "profile 有載入 PSFzf 的 TabExpansion（對應 fzf-tab）" "$_profile" '-TabExpansion'
 assert_contains "profile 有啟用 mise" "$_profile" 'mise activate pwsh'
 unset _s _c _profile _theme
