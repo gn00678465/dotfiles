@@ -7,6 +7,8 @@ AGENTS.md
 CLAUDE.md
 docs/
 tests/
+# README 用的圖
+assets/
 # passphrase-encrypted age identity; run_before_00-age-identity reads it from the source
 key.txt.age
 # SSH mesh registry (age-encrypted); the mesh tool reads it from the source, never from $HOME
