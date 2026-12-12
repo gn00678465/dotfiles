@@ -155,7 +155,7 @@ printf '[user]\ndefault=%s\n' <name> >> /etc/wsl.conf
   sudo systemctl enable --now sshd
   ```
 
-- omarchy 出廠就開著 ufw。mesh 工具不會修改防火牆。Tailscale 位址連得上，但區網別名（`<代號>-lan`）要自己放行 22/tcp：
+- ISO 安裝的 omarchy 會啟用 ufw，預設拒絕所有連入。mesh 工具不會修改防火牆。Tailscale 位址不用另外加規則就能連，區網別名（`<代號>-lan`）則要自己放行 22/tcp：
 
   ```sh
   sudo ufw allow from <區網網段> to any port 22 proto tcp
