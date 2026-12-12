@@ -12,7 +12,7 @@
 _expect() {
     case $1 in
         # 只在 isWSL = true 時非空；平台矩陣的 fixture 全是 isWSL = false，所以這裡
-        # 是空清單，WSL 那一種渲染在下面用 native-wsl fixture 單獨釘。
+        # 是空清單，WSL 那一種渲染在下面用 os-wsl fixture 單獨釘。
         # arch 與 omarchy：brew 相關的
         # 兩支（20、30-brew）在 Arch 家族上必須是空的 —— 不裝 Homebrew，neovim 與工具全由
         # pacman 來。50-neovim 在 Arch 家族上**非空**（arch-family-support S5、D2）：它在
@@ -116,12 +116,12 @@ unset _s _f _want _out _os
 # 05-wsl-user-runtime-dir 的守衛是 isWSL，不是 OS：WSL 會把 XDG_RUNTIME_DIR 塞進
 # 每一個 process 卻不建那個目錄，原生 Linux 的 logind 會在登入時自己建。所以它在
 # isWSL = true 時必須非空，在同一個 OS 的 isWSL = false 時必須是空的。
-_wsl=$(render_file native-wsl .chezmoiscripts/run_onchange_before_05-wsl-user-runtime-dir.sh.tmpl 2>&1)
+_wsl=$(render_file wsl .chezmoiscripts/run_onchange_before_05-wsl-user-runtime-dir.sh.tmpl 2>&1)
 assert_not_blank "05-wsl-user-runtime-dir 在 isWSL = true 時非空" "$_wsl"
 assert_contains "05-wsl-user-runtime-dir 用 loginctl enable-linger（不是 mkdir，那個目錄歸 logind 管）" \
     "$_wsl" 'loginctl enable-linger'
 assert_blank "05-wsl-user-runtime-dir 在原生 Linux（isWSL = false）渲染成空" \
-    "$(render_file native .chezmoiscripts/run_onchange_before_05-wsl-user-runtime-dir.sh.tmpl 2>&1)"
+    "$(render_file linux .chezmoiscripts/run_onchange_before_05-wsl-user-runtime-dir.sh.tmpl 2>&1)"
 unset _wsl
 
 # 跨檔案一致性：POSIX 與 Windows 的 50-neovim 是兩份檔案，但它們必須釘同一個
@@ -161,7 +161,7 @@ unset _s
 _pin_nvim=$(sed -n 's/^neovim = "\(.*\)"$/\1/p' "$REPO/.chezmoitemplates/versions.toml")
 _chk_linux=$(render_file linux .chezmoiscripts/run_after_90-neovim-update-check.sh.tmpl)
 _chk_darwin=$(render_file darwin-arm64 .chezmoiscripts/run_after_90-neovim-update-check.sh.tmpl)
-_chk_wsl=$(render_file native-wsl .chezmoiscripts/run_after_90-neovim-update-check.sh.tmpl)
+_chk_wsl=$(render_file wsl .chezmoiscripts/run_after_90-neovim-update-check.sh.tmpl)
 _chk_win=$(render_file windows .chezmoiscripts/run_after_90-neovim-update-check.ps1.tmpl)
 assert_not_blank "versions.toml 有 neovim 的 pin" "$_pin_nvim"
 assert_contains "POSIX 90-neovim-update-check 比較的是 versions.toml 的 pin" "$_chk_linux" "pinned='$_pin_nvim'"

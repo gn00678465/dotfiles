@@ -389,7 +389,8 @@ Report checks that could not run.
 | L11 | Exact rendered output for `init.ps1`, `_probe.ps1`, Windows scripts, and Arch zsh files |
 
 L4, L7, and L8 skip without WSL interop. The other listed layers do not
-require it. The `native-wsl` assertions in L2 need a Linux host.
+require it. WSL renderings use the `os-wsl` fixture, which pins Linux, so
+they run on any host.
 
 L9 tests installation in a disposable environment. See
 `tests/sandbox/README.md`:

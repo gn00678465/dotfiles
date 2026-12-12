@@ -385,7 +385,7 @@ unset _a _out _dir _i _PWSH _WT _WU _id _bw _bn _loader _prof _i
 # `id` 與 /run/systemd/system 用真的：前者無害，後者在這台主機上本來就存在。
 _d="$TMP/l7d"
 rm -rf "$_d"; mkdir -p "$_d/stub"
-render_file native-wsl .chezmoiscripts/run_onchange_before_05-wsl-user-runtime-dir.sh.tmpl > "$_d/05.sh"
+render_file wsl .chezmoiscripts/run_onchange_before_05-wsl-user-runtime-dir.sh.tmpl > "$_d/05.sh"
 # loginctl stub：show-user 的答案由 STUB_LINGER 決定（yes / no / absent＝logind 不認識這個使用者）
 cat > "$_d/stub/loginctl" <<'STUB'
 #!/bin/sh
@@ -506,16 +506,27 @@ assert_eq "POSIX 55-cc-statusline: 內容相同時不替換" "$_ino" "$(ls -i "$
 # 多功能 binary 依 argv[0] 分派，改名後不會執行。
 cp "$(command -v zsh)" "$_ebin"
 chmod 755 "$_ebin"
+# Apple Silicon 的 /bin/zsh 是系統 binary（arm64e），複本一執行就被 SIGKILL（rc=137）；
+# 那裡也沒有 ETXTBSY 可測，下面的控制組本來就會跳過。
+_probe=0
+{ ( "$_ebin" -fc 'exit 7' ) >/dev/null 2>&1; } 2>/dev/null || _probe=$?
+if [ "$_probe" -ne 7 ]; then
+    skip "POSIX 55-cc-statusline 替換執行中的 binary" "複製出來的 zsh 無法執行（rc=${_probe}），這台主機測不到"
+else
 mkfifo "$_e/fifo"
 "$_ebin" -fc "read x < '$_e/fifo'" &
 _epid=$!
+# macOS 沒有 /proc；那裡 ps 的 comm 是啟動時的完整路徑（Linux 的 comm 只有 15 字元）。
+_exe_of() {
+    if [ -d /proc ]; then readlink "/proc/$1/exe" 2>&1; else ps -p "$1" -o comm= 2>&1; fi
+}
 _i=0
-while [ "$(readlink "/proc/$_epid/exe" 2>/dev/null)" != "$_ebin" ] && [ "$_i" -lt 50 ]; do
+while [ "$(_exe_of "$_epid")" != "$_ebin" ] && [ "$_i" -lt 50 ]; do
     sleep 0.1; _i=$((_i + 1))
 done
 printf 'V2\n' > "$_e/mise-dir/cc-statusline"
-if [ "$(readlink "/proc/$_epid/exe" 2>/dev/null)" != "$_ebin" ]; then
-    _fail "POSIX 55-cc-statusline: 替換測試的目標行程在執行" "$(readlink "/proc/$_epid/exe" 2>&1)"
+if [ "$(_exe_of "$_epid")" != "$_ebin" ]; then
+    _fail "POSIX 55-cc-statusline: 替換測試的目標行程在執行" "$(_exe_of "$_epid")"
 elif cp "$_e/mise-dir/cc-statusline" "$_ebin" 2>/dev/null; then
     skip "POSIX 55-cc-statusline 替換執行中的 binary" "控制組：直接寫入沒有 ETXTBSY，這個檔案系統測不到"
 else
@@ -526,6 +537,7 @@ else
 fi
 kill "$_epid" 2>/dev/null || true
 wait "$_epid" 2>/dev/null || true
+fi
 
 # mise where 的目錄裡沒有 binary：要失敗，不能留下空的目標。
 if _out=$(_run_e "$_e/home-empty" "$_e/empty"); then
@@ -659,7 +671,8 @@ STUB
 cat > "$_f/stub/notify-send" <<'STUB'
 #!/bin/sh
 [ -n "${STUB_NOTIFY_FAIL:-}" ] && exit 1
-echo "$@" >> "$STUB_NOTIFY_LOG"
+# printf 而不是 echo：osascript 的第一個參數是 -e，Linux 的 sh 會把它當成 echo 的選項吃掉。
+printf '%s\n' "$*" >> "$STUB_NOTIFY_LOG"
 STUB
 cp "$_f/stub/notify-send" "$_f/stub/osascript"
 # WSL：把 -EncodedCommand 解回來存檔，順便證明它是合法的 UTF-16LE base64。
@@ -673,7 +686,7 @@ STUB
 chmod +x "$_f/stub/"*
 render_file linux .chezmoiscripts/run_after_90-neovim-update-check.sh.tmpl > "$_f/linux.sh"
 render_file darwin-arm64 .chezmoiscripts/run_after_90-neovim-update-check.sh.tmpl > "$_f/darwin.sh"
-render_file native-wsl .chezmoiscripts/run_after_90-neovim-update-check.sh.tmpl > "$_f/wsl.sh"
+render_file wsl .chezmoiscripts/run_after_90-neovim-update-check.sh.tmpl > "$_f/wsl.sh"
 
 _run_f() { # script home tags [VAR=value...]
     _fs=$1; _fh=$2; _ft=$3; shift 3

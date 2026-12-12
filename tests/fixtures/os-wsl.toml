@@ -1,0 +1,10 @@
+# WSL 上的 Debian：與 os-linux.toml 相同，但 isWSL = true。WSL 專用的渲染
+# （05-wsl-user-runtime-dir、90-neovim-update-check 的 powershell.exe 通知）都用它。
+# OS 與發行版要釘住：不釘時會退回渲染主機自己的值，在 macOS 上渲染成空，
+# 在 Arch 家族上走 pacman 那一支。
+[data]
+    osOverride = "linux"
+    distroOverride = "debian"
+    distroLikeOverride = ""
+    archOverride = "amd64"
+    isWSL = true
