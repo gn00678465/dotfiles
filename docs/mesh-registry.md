@@ -152,7 +152,7 @@ age 私鑰目前只用來解開登記表，所以不加入 mesh 的機器不需�
 Windows 上的限制：
 
 - 讀取 host key 和 `administrators_authorized_keys` 都需要提權。沒提權時，`status` 與 `apply` 會停下來並說明原因；`verify` 改用 `mesh-state.json` 記錄的代號判斷本機。
-- 在 `ssh` 登入的工作階段裡，往外發起的 ssh 連線會在讀完設定後卡住，原因未查明。`mesh verify` 要在本機的一般終端機執行。
+- 在 `ssh` 登入的工作階段裡，`ssh.exe` 帶 `-vv` 時，只要 stderr 不是 NUL（pipe 或一般檔案都一樣）就不會結束。`mesh verify` 因此用 `-E` 把 debug 寫進暫存檔，可以經 ssh 執行。`mesh publish` 在這種工作階段裡仍然不套用其他機器，它的遠端套用沒有在這個情境驗證過。
 
 ### 修改登記表
 

@@ -468,6 +468,51 @@ class Publish(unittest.TestCase):
         self.assertNotIn("'", cmd[len('exec "$SHELL" -lc \''):-1])
 
 
+# 假 ssh 模擬 Windows ssh.exe 在 ssh 工作階段裡的行為：帶 -vv 而 stderr 不是 NUL 時不會結束。
+# 這裡改成立刻以 99 失敗，測試不必等逾時。debug 依 -E 寫檔，否則寫 stderr。
+FAKE_SSH = r'''#!{python}
+import os, sys
+args = sys.argv[1:]
+log = args[args.index("-E") + 1] if "-E" in args else None
+if "-vv" in args and not os.path.samestat(os.fstat(2), os.stat(os.devnull)):
+    sys.exit(99)
+lines = ["debug1: kex: algorithm: mlkem768x25519-sha256",
+         "debug1: kex: host key algorithm: rsa-sha2-512",
+         "debug1: Host 'mesh-win' is known and matches the RSA host key.",
+         "debug1: Authentications that can continue: publickey"]
+ok = os.environ.get("FAKE_SSH_RESULT") != "denied"
+lines.append('Authenticated to 192.0.2.73 ([192.0.2.73]:22) using "publickey".' if ok
+             else "bob@192.0.2.73: Permission denied (publickey).")
+out = open(log, "a") if log else sys.stderr
+out.write("\n".join(lines) + "\n")
+sys.exit(0 if ok else 255)
+'''
+
+
+class Verify(unittest.TestCase):
+    def setUp(self):
+        bindir = WORK / "fake-ssh-bin"
+        bindir.mkdir(exist_ok=True)
+        fake = bindir / "ssh"
+        fake.write_text(FAKE_SSH.format(python=sys.executable))
+        fake.chmod(0o755)
+        self.saved_env = dict(mesh.os.environ)
+        mesh.os.environ["PATH"] = f"{bindir}{mesh.os.pathsep}{self.saved_env['PATH']}"
+        self.policy = registry()["policy"]
+
+    def tearDown(self):
+        mesh.os.environ.clear()
+        mesh.os.environ.update(self.saved_env)
+
+    def test_debug_goes_to_log_file_not_stderr(self):
+        self.assertEqual(mesh.probe("win", WORK / "ssh_config", self.policy), [])
+
+    def test_failure_reason_comes_from_log(self):
+        mesh.os.environ["FAKE_SSH_RESULT"] = "denied"
+        self.assertEqual(mesh.probe("win", WORK / "ssh_config", self.policy),
+                         ["登入失敗：bob@192.0.2.73: Permission denied (publickey)."])
+
+
 def main() -> int:
     if not (shutil.which("ssh") and shutil.which("ssh-keygen")):
         print("mesh_test: 需要 ssh 與 ssh-keygen", file=sys.stderr)

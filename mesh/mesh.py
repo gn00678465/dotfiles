@@ -88,14 +88,20 @@ def cmd_apply(args: argparse.Namespace) -> int:
     return 0
 
 
-def probe(cmd: list[str], pol: dict) -> list[str]:
+def probe(alias: str, cfg: Path, pol: dict) -> list[str]:
     """連一次對方並回傳不符合政策的項目；空清單代表通過。"""
-    try:
-        # stdin 不繼承：在 ssh 工作階段裡執行時，Windows 的 ssh.exe 會等這個 stdin 而卡住。
-        r = subprocess.run(cmd, capture_output=True, stdin=subprocess.DEVNULL, timeout=VERIFY_TIMEOUT * 3)
-    except subprocess.TimeoutExpired:
-        return ["逾時"]
-    err = r.stderr.decode("utf-8", "replace")
+    with tempfile.TemporaryDirectory(prefix="mesh-verify-") as tmp:
+        log = Path(tmp) / "ssh.log"
+        cmd = ["ssh", "-F", str(cfg), "-vv", "-E", str(log), "-o", "BatchMode=yes",
+               "-o", f"ConnectTimeout={VERIFY_TIMEOUT}", alias, "exit"]
+        try:
+            # debug 與錯誤訊息經 -E 寫檔，stdin 與 stderr 都接 NUL：在 ssh 工作階段裡，Windows 的
+            # ssh.exe 帶 -vv 時只要 stderr 不是 NUL（pipe 或一般檔案都一樣）就不會結束。
+            r = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=VERIFY_TIMEOUT * 3)
+        except subprocess.TimeoutExpired:
+            return ["逾時"]
+        err = log.read_bytes().decode("utf-8", "replace") if log.exists() else ""
     kex = re.search(r"kex: algorithm: (\S+)", err)
     hka = re.search(r"kex: host key algorithm: (\S+)", err)
     methods = set(",".join(re.findall(r"Authentications that can continue: (\S+)", err)).split(",")) - {""}
@@ -120,9 +126,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
     failed = 0
     for mid, m in mc.peers(reg, self_id):
         for alias, host in mc.aliases(mid, m):
-            cmd = ["ssh", "-F", str(cfg), "-vv", "-o", "BatchMode=yes", "-o", f"ConnectTimeout={VERIFY_TIMEOUT}",
-                   alias, "exit"]
-            problems = probe(cmd, reg["policy"])
+            problems = probe(alias, cfg, reg["policy"])
             failed += bool(problems)
             print(f"{'通過' if not problems else '失敗'}  {alias:<14}{host:<28}{'；'.join(problems)}")
     print("全部通過。" if not failed else f"{failed} 個別名未通過。")
