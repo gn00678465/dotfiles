@@ -74,7 +74,7 @@ _arch_pair linux linux-arm64 ".chezmoiscripts/90-neovim-update-check.sh" "90-neo
 # omarchy（ID=omarchy + ID_LIKE=arch）與 arch（ID=arch）在 platform.toml 之後必須
 # 完全一樣：受管的 zsh 檔案與 50-neovim 都不得再分辨兩者。
 for _t in .zshrc .zprofile .chezmoiscripts/50-neovim.sh; do
-    _arch_pair arch omarchy "$_t" "$_t（arch 家族）"
+    _arch_pair arch omarchy "$_t" "${_t}（arch 家族）"
 done
 unset _t
 

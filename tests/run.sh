@@ -14,7 +14,11 @@ command -v chezmoi >/dev/null 2>&1 || { echo "1..0 # SKIP chezmoi not found" >&2
 
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-tests.XXXXXX")
 export TMP
-trap 'rm -rf "$TMP"' EXIT INT TERM
+# macOS 的 /bin/sh（bash 3.2）在 set -u 因未定義變數中止時，EXIT trap 看到的 $? 是 0，
+# runner 會以 0 結束，後面的層沒跑也報綠。結束碼改看有沒有走到結尾。
+_runner_done=0
+trap '_rc=$?; rm -rf "$TMP"; if [ "$_runner_done" != 1 ]; then echo "# runner 在結尾之前中止" >&2; _rc=2; fi; exit $_rc' EXIT
+trap 'exit 130' INT TERM
 
 . "$REPO/tests/lib.sh"
 
@@ -87,6 +91,7 @@ if [ -f "$TMP/layer-counts" ]; then
     done < "$TMP/layer-counts"
 fi
 
+_runner_done=1
 printf '1..%d\n' "$TESTS_RUN"
 printf '# run %d, failed %d, skipped %d\n' "$TESTS_RUN" "$TESTS_FAILED" "$TESTS_SKIPPED"
 printf '# skip-only 層（沒有量測任何東西）:%s\n' "${_skip_only:- 無}"

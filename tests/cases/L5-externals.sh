@@ -93,7 +93,7 @@ if [ "$_rc" -ne 0 ]; then
     case $_out in
         *"dial tcp"*|*"no such host"*|*"i/o timeout"*|*"network is unreachable"*|*"connection refused"*|*"connection reset"*|*"TLS handshake"*|*"Temporary failure"*)
             skip "p10k 的 .zwc 在 exact external 底下保留" "p10k external 抓不到（網路）：$(printf '%s' "$_out" | head -1)" ;;
-        *) _fail "p10k external 套用成功（rc=$_rc）" "$_out" ;;
+        *) _fail "p10k external 套用成功（rc=${_rc}）" "$_out" ;;
     esac
 elif [ ! -f "$_zwc_p10k/internal/p10k.zsh" ]; then
     _fail "p10k external 套用後 internal/p10k.zsh 存在" "apply 退出碼 0 但檔案不在"
@@ -109,16 +109,16 @@ else
         --value='{"type":"remove"}' >/dev/null || _fail "種入 remove 記錄" "chezmoi state set 失敗"
     if _out=$(_zwc_cm status "$_zwc_p10k"); then _rc=0; else _rc=$?; fi
     if [ "$_rc" -eq 0 ] && [ -z "$_out" ]; then _pass "p10k 的 .zwc 不出現在 status"
-    else _fail "p10k 的 .zwc 不出現在 status（rc=$_rc）" "$_out"; fi
+    else _fail "p10k 的 .zwc 不出現在 status（rc=${_rc}）" "$_out"; fi
     if _out=$(_zwc_cm apply --exclude=scripts "$_zwc_p10k"); then _rc=0; else _rc=$?; fi
     if [ "$_rc" -eq 0 ] && [ -z "$_out" ]; then _pass "有 .zwc 時 apply --no-tty 不互動、退出碼 0"
-    else _fail "有 .zwc 時 apply --no-tty 不互動、退出碼 0（rc=$_rc）" "$_out"; fi
+    else _fail "有 .zwc 時 apply --no-tty 不互動、退出碼 0（rc=${_rc}）" "$_out"; fi
     assert_eq "九支 .zwc 在 apply 後全數保留" "9" "$(find "$_zwc_p10k" -name '*.zwc' | wc -l | tr -d ' ')"
     # exact 仍然有效：不是 .zwc 的雜物照刪，而且這次 apply 也要以 0 結束。
     printf 'x' > "$_zwc_p10k/internal/stray.txt"
     if _out=$(_zwc_cm apply --exclude=scripts "$_zwc_p10k"); then _rc=0; else _rc=$?; fi
     if [ "$_rc" -eq 0 ] && [ ! -e "$_zwc_p10k/internal/stray.txt" ]; then _pass "exact 仍會移除非 .zwc 的雜物，apply 退出碼 0"
-    else _fail "exact 仍會移除非 .zwc 的雜物，apply 退出碼 0（rc=$_rc）" "$_out"; fi
+    else _fail "exact 仍會移除非 .zwc 的雜物，apply 退出碼 0（rc=${_rc}）" "$_out"; fi
 fi
 # 上面整段在網路 skip 時不會執行，這一條不靠網路：pattern 本身要在每個 POSIX 平台的 .chezmoiignore 裡。
 for _os in $POSIX_OSES; do

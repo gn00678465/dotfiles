@@ -613,7 +613,7 @@ PSEOF
     if [ "$(printf '%s\n' "$_out" | sed -n 's/^STARTED=//p')" != True ]; then
         _fail "Windows 55-cc-statusline: 替換測試的目標行程在執行" "$_out"
     elif [ "$(printf '%s\n' "$_out" | sed -n 's/^CONTROL=//p')" != busy ]; then
-        skip "Windows 55-cc-statusline 替換執行中的 exe" "控制組：直接寫入執行中的 exe 沒有失敗（$_out）"
+        skip "Windows 55-cc-statusline 替換執行中的 exe" "控制組：直接寫入執行中的 exe 沒有失敗（${_out}）"
     else
         _pass "控制組：直接寫入執行中的 exe 會失敗"
         assert_eq "Windows 55-cc-statusline: 替換時目標仍在執行" "True" \
