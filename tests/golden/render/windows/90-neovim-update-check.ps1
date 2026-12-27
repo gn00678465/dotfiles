@@ -30,7 +30,7 @@ foreach ($dir in @(
 }
 
 
-$pinned = '0.12.6'
+$pinned = '0.13.0'
 $semver = '^[0-9]+\.[0-9]+\.[0-9]+$'
 $stateDir = Join-Path $env:LOCALAPPDATA 'chezmoi-neovim-check'
 $cache = Join-Path $stateDir 'latest'
