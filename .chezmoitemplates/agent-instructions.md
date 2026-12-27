@@ -4,7 +4,7 @@
 
 ## Intent
 
-- Before starting a task, restate in your own words what you think my goal is and what problem I am trying to solve.
+- Before editing on non-trivial tasks, inspect only enough context to name real targets, then restate my goal and problem so they stand alone without prior conversation: target(s), current gap, verifiable done criteria, and key assumptions. Pause for confirmation only if ambiguity or a wrong assumption would change the approach or risk rework; otherwise proceed.
 
 ## Engineering
 
