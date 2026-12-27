@@ -9,7 +9,7 @@
   上游有更新的 stable 版時，90-neovim-update-check 會在 apply 時提醒（每個版本
   只跳一次系統通知）；它只提醒，bump 仍然是手動的決定。
 */ -}}
-neovim = "0.12.6"
+neovim = "0.13.0"
 lazyvimStarter = "https://github.com/LazyVim/starter"
 # 我們自己的標記檔，不是 LazyVim 的。作用見 50-neovim 腳本裡的註解。
 lazyvimMarker = ".chezmoi-lazyvim-starter"
