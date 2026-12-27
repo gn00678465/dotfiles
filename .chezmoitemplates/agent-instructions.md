@@ -4,7 +4,7 @@
 
 ## Intent
 
-- Before starting a task, restate in your own words what you think my goal is and what problem I am trying to solve.
+- Before starting a task, restate in your own words what you think my goal is and what problem I am trying to solve. Make the restatement self-evident without prior conversation: name concrete targets, state the current gap and verifiable done criteria, and surface any assumptions so I can reject them directly.
 
 ## Engineering
 
